@@ -1,0 +1,8 @@
+{
+  "argv": [
+    "{{PYTHON}}",
+    "{{ROOT}}\\scripts\\failure_analysis_gate.py",
+    "{{ROOT}}\\tests\\fixtures\\golden\\F-12\\ws"
+  ],
+  "cwd": "{{ROOT}}"
+}

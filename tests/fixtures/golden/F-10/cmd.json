@@ -1,0 +1,8 @@
+{
+  "argv": [
+    "{{PYTHON}}",
+    "{{ROOT}}\\scripts\\stale_blocker_prune.py",
+    "{{ROOT}}\\tests\\fixtures\\golden\\F-10\\ws"
+  ],
+  "cwd": "{{ROOT}}"
+}

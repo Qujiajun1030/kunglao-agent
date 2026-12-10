@@ -1,0 +1,1 @@
+{"mcpServers": {"ghidra": {"type": "stdio", "command": "ghidra", "args": []}, "sequential-thinking": {"type": "stdio", "command": "st", "args": []}}}

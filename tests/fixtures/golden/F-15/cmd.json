@@ -1,0 +1,9 @@
+{
+  "argv": [
+    "{{PYTHON}}",
+    "{{ROOT}}\\scripts\\reconcile_intents.py",
+    "{{ROOT}}\\tests\\fixtures\\golden\\F-15\\ws/analysis_state.txt",
+    "{{ROOT}}\\tests\\fixtures\\golden\\F-15\\ws/facts"
+  ],
+  "cwd": "{{ROOT}}"
+}

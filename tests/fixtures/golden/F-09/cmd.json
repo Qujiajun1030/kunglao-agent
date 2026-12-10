@@ -1,0 +1,8 @@
+{
+  "argv": [
+    "{{PYTHON}}",
+    "{{ROOT}}\\scripts\\plan_drift_detector.py",
+    "{{ROOT}}\\tests\\fixtures\\golden\\F-09\\ws"
+  ],
+  "cwd": "{{ROOT}}"
+}

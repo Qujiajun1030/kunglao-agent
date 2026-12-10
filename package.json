@@ -1,0 +1,12 @@
+{
+  "name": "kunglao-agent-pi",
+  "version": "0.2.0",
+  "description": "kunglao-agent reverse-engineering orchestrator for Pi: convergence loop, mechanical oracle, blind verification, RL policy — skills + Python engine + hook-bridging extension.",
+  "keywords": ["pi-package"],
+  "license": "AGPL-3.0-only",
+  "pi": {
+    "extensions": ["extensions/kunglao-hooks.ts"],
+    "skills": ["skills"],
+    "changelogPath": "CHANGELOG.md"
+  }
+}

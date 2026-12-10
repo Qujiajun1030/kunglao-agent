@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "{{PYTHON}}",
+    "{{ROOT}}\\scripts\\claim_expiry.py",
+    "{{ROOT}}\\tests\\fixtures\\golden\\F-08\\ws",
+    "--stale-hours",
+    "24"
+  ],
+  "cwd": "{{ROOT}}"
+}

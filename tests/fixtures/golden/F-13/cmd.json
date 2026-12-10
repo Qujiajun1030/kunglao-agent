@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "{{PYTHON}}",
+    "{{ROOT}}\\scripts\\content_hash.py",
+    "{{ROOT}}\\tests\\fixtures\\golden\\F-13\\ws/claim.txt",
+    "{{ROOT}}\\tests\\fixtures\\golden\\F-13\\ws/reproduce.txt",
+    "{{ROOT}}\\tests\\fixtures\\golden\\F-13\\ws/expected.txt"
+  ],
+  "cwd": "{{ROOT}}"
+}

@@ -1,0 +1,29 @@
+# HOL plugin-scanner CI (SCANNER_GUIDE.md from hashgraph-online/awesome-ai-plugins)
+# Supply-chain properties per guide: contents:read only, no secrets, pinned SHAs.
+name: Plugin Security Scan
+on: [pull_request, push]
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # #767 supply gate: every declared face (plugin.json mcpServers,
+      # agents entries, mcp_probe MANIFEST env-table rows) must resolve to
+      # an in-tree artifact or a pinned installable source. One step, the
+      # lightest job in the repo; the gate is stdlib-only so --no-project
+      # skips the venv sync. Static command — no untrusted interpolation.
+      - name: Supply gate — every declared face resolves (#767)
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          "$HOME/.local/bin/uv" run --no-project python devkit/supply_gate.py
+      - uses: hashgraph-online/ai-plugin-scanner-action@6ed3f34b07bbd674da934c532cc7473ab6365d29 # v1.2.821
+        with:
+          plugin_dir: "."
+          min_score: 80
+          fail_on_severity: high
+          config: ".plugin-scanner.toml"
+          trust_repository_policy: true

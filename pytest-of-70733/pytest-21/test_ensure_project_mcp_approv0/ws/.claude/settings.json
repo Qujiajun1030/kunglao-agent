@@ -1,0 +1,10 @@
+{
+  "hooks": {
+    "PreToolUse": []
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "render.mjs"
+  },
+  "enableAllProjectMcpServers": true
+}

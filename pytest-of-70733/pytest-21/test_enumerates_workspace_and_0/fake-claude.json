@@ -1,0 +1,1 @@
+{"mcpServers": {"global-ghost": {"type": "stdio", "command": "ghost", "args": []}}, "projects": {"D:/some/ws": {"mcpServers": {"ghost-p": {"type": "stdio", "command": "ghost-p", "args": []}}}}}

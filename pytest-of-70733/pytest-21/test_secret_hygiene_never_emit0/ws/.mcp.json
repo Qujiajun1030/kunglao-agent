@@ -1,0 +1,1 @@
+{"mcpServers": {"camoufox": {"type": "stdio", "command": "uvx", "args": ["--secret-arg"], "env": {"CAMOUFOX_API_KEY": "sk-do-not-leak"}}}}

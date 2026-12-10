@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "{{PYTHON}}",
+    "{{ROOT}}\\scripts\\normalize_trace.py",
+    "{{ROOT}}\\tests\\fixtures\\golden\\F-14\\ws/trace.json",
+    "--tool",
+    "qiling"
+  ],
+  "cwd": "{{ROOT}}"
+}

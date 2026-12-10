@@ -1,0 +1,134 @@
+---
+name: kunglao-agent:analysis
+description: >-
+  Enter the kunglao-agent convergence loop on an initialized workspace:
+  dispatch specialist workers, verify evidence byte-by-byte, and drive the
+  fact base to PROVEN convergence. The workspace must already be initialized
+  (see /skill:kunglao-agent:init).
+arguments: [workspace]
+argument-hint: <workspace> (alias analyze) — no args → guided workspace prompt
+---
+
+# kunglao-agent:analysis — convergence loop
+
+Enters the convergence-driven reverse-engineering loop on an initialized
+workspace. The loop dispatches specialist workers (static first), has an
+independent verifier re-derive every fact blind from raw evidence, and uses
+mechanical gates to decide when the analysis is done. The deliverable is a
+fact base where every claim is byte-anchored, independently verified, and
+evidence-indexed.
+
+The workspace must already exist and be initialized (see
+`/skill:kunglao-agent:init`); a workspace that is not initialized is refused work.
+
+## Stale-workspace gate (machine-checkable)
+
+Before entering the loop, run:
+
+```
+kunglao check-stale <workspace>
+```
+
+This emits a JSON envelope `{status, rc, workspace_stamp, skill_version, advice}`.
+Three terminal outcomes:
+
+- `status="current"` + `rc=0` → proceed with the loop.
+- `status="stale"` + `rc=5` → **refuse**. The workspace's template stamp is
+  older than the active skill version, so the hooks the current version
+  registers (`completion_gate`, `violation_capture`, `_path_hygiene`,
+  `orchestrator_tool_guard`) would silently not load — every gate the
+  loop relies on would be missing. **Direct the operator to**
+  `/skill:kunglao-agent:upgrade <workspace>` and **stop**. The user must
+  explicitly run upgrade; do not auto-fix.
+- `status="no-stamp"` + `rc=5` → refuse and direct to
+  `/skill:kunglao-agent:init <workspace>` first.
+- `status="deploy-drift"` + `rc=5` → refuse. The workspace carries deployed
+  framework copies (`.pi/hooks`) whose digest no longer matches the
+  skill package's deployment manifest — hand-edited copies, a missing
+  digest carrier, or content deployed by an older skill build. Same
+  remediation: `/skill:kunglao-agent:upgrade <workspace>` (its refresh restores
+  the copies and re-stamps the carrier), then re-run the gate.
+
+The gate runs in <50ms and produces a parseable contract — call it once at
+entry rather than reasoning about stamps yourself.
+
+## Event-loop liveness self-check (machine-checked)
+
+After the stale gate passes — and before any dispatch — run:
+
+```
+kunglao analysis <workspace>
+```
+
+One command, two machine steps: the stale gate → the event-loop liveness
+verify. Exit contract (never proceed on failure):
+
+- `rc=0` — entry is clear: the event loop is ARMED — a LIVE listener
+  process is registered in `<workspace>/runs/.event-loop.json` AND the
+  ref set is non-empty (pending workers or open claims). Liveness is
+  process liveness: the loop dies with its process; there is no cron
+  and no tick continuity. Register the listener at every analysis
+  entry. Enter the loop.
+- `rc=5` — identical to check-stale refusal : stale or missing stamp.
+- `rc=6` + stderr `event loop UNARMED — monitoring is not verifiably
+  alive` — the loop-armed acceptance failed (no live listener, or no
+  refs left to act on). Direct to `/skill:kunglao-agent:resume`; do not
+  hand-wave a dispatch through.
+- `rc=7` + stderr `analysis entry refused - oracle anchors missing ...` —
+  the required intake answers are not in `task_spec.yaml`
+  (`goal_verbatim` / `success_criterion` / `verification_method`, the
+  latter one of reproduction | replay-evidence | static | manual). Route
+  back to the init intake: collect the three answers (never guess or
+  default one), write them into `task_spec.yaml`, re-run this gate. For
+  phrasing help, point the user at the README section "How to state the
+  task".
+
+Machine self-check replaces remembering — the user should never need to
+know what a heartbeat is to reach this fix: registration is one command
+(`event_loop.py <workspace> register --session <id>`), and the gate
+re-run settles it.
+
+## No arguments
+
+An empty argument list never enters the loop and never guesses the cwd:
+print the guided workspace prompt and WAIT — one question, enumerated
+candidates, never guess, no bare argparse-style error dump.
+
+- Ask for the workspace path (one question; enumerate known candidates if
+  any are visible).
+- If the cwd already looks initialized (`claim-register.yaml` present),
+  propose exactly the cwd as the candidate and CONFIRM it — never silently
+  run on it.
+
+A missing workspace is the zero-args case: `analysis` takes exactly one
+positional argument, so there is no separate partial-argument flow.
+
+## Flow
+
+1. **Phase 0 environment probe** — run `uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/env_check.py <workspace>`; enter with OVERALL=PASS; degraded rows (marked `T3-restricted:` in the output and listed under `degraded` in `runs/.env-check.json`) enter the loop FLAGGED — they restrict T3 dynamic work, they do not block entry. Re-run Phase 0 after fixing any blocking row.
+2. **Read the operative contract** — load the full orchestration contract
+   from `skills/kunglao-agent/SKILL.md` (Phases 1-5: activate → dispatch →
+   verify → completion transaction → delivery) and follow it exactly.
+3. **Convergence loop** — each turn is ONE MDP step from the event loop
+   (`skills/kunglao-agent/SKILL.md` §1.4 Turn binding): an event arrives →
+   the policy step samples the action → execute. Read the recorded
+   `chain_decision` row (`runs/logs/kunglao-*.jsonl`, action
+   `chain_decision` — claim + method family) and execute that claim +
+   family as the chain's work; a new chain comes only from that recorded
+   decision, never a bare dispatch. The turn's claim-level decisions
+   (in-chain dispatch / verify ranking) are `scripts/convergence_check.py`;
+   drain `pending_settlements` via `kunglao-settler` (carry the
+   `facts-snapshot:` marker; it counts toward the ≤3 cap and needs a
+   no-open-step window) before the worker dispatch; run
+   `scripts/convergence_health.py` every 3rd turn.
+4. **Delivery** — the loop exits 0 on CONVERGED and builds the report from
+   `claim-register.yaml` + `facts/` + `evidence/_index.json`.
+
+## Learned-skill lifecycle
+
+Skill authoring inside the loop is tool use, not a new action: a chain that needs a procedure skill writes a candidate with the existing `skill-create` capability into `<workspace>/.pi/skill-staging/` ONLY — never straight into `.pi/skills/` (a candidate is invisible to the loader until promoted). Promotion is evidence-gated: an executable cue that passes in the workspace plus at least two independent settled outcomes (distinct workspaces); a candidate touching gates, tools, credentials or the harness requires owner approval. A failed/refuted settled outcome for a chain that used the skill demotes it back to staging with a tombstone row (the settle pass wires this — never rank-based).
+
+## Examples
+
+- `/skill:kunglao-agent:analysis ~/cases/synth-dropper`
+- `/skill:kunglao-agent analysis ~/cases/synth-dropper` (main skill, subcommand form)

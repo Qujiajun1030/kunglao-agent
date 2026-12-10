@@ -1,0 +1,34 @@
+=== 1 claim(s) BLOCKED (failed attempt, no current analysis) ===
+
+=== BLOCKED: C-1 (status=OPEN, red_settlements=1 over 1 linked case(s)) ===
+claim: 
+
+Before re-dispatching OR concluding NEGATIVE, answer three questions
+(reason from THIS specific failure - do not pick from a fixed menu):
+
+  1. method_assumption   - what did the failed method assume would happen?
+  2. assumption_validity - is that assumption justified given the evidence?
+                           if NOT justified -> the METHOD failed, not the behavior absent
+  3. next_method         - what DIFFERENT method tests a different assumption?
+                           (literal retry is forbidden; 'method was adequate' only if Q2=justified)
+
+And transduce the failure into typed artifacts (the analysis does
+not unblock without them):
+
+  4. validated_capability - what this failure PROVED works (capability ok)
+  5. identified_obstacle  - what specifically blocked you (auto-promoted
+                           to a new claim depending on this one)
+  6. --source             - provenance: lesson-hit | reference-hit |
+                           web-hit | novel-hypothesis (novel requires the
+                           ladder to have recorded a hit first)
+
+  failure artifacts still missing: validated_capability, identified_obstacle
+
+Record with:
+  python scripts/failure_analysis_gate.py <ws> C-1 --record \
+      --assumption "..." --validity not-justified|justified-adequate --next-method "..." \
+      --validated-capability "..." --identified-obstacle "..." \
+      --source lesson-hit|reference-hit|web-hit|novel-hypothesis (provenance)
+
+See failure-modes reference (recall): orchestration/failure-modes/failure-modes.md, orchestration/failure-modes/failure-modes-lifecycle.md, orchestration/failure-modes/failure-modes-monitoring.md, orchestration/failure-modes/failure-modes-state.md, orchestration/failure-modes/case-book.md, re-library/web/external-distilled/external-protocol-failure-ladder.md, lessons/README.md, re-library/method/process/ida-scripting-overlays.md, re-library/method/process/loop-stage-gates.md, re-library/android/emulation/unidbg-algo-recovery.md
+

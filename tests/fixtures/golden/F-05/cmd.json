@@ -1,0 +1,9 @@
+{
+  "argv": [
+    "{{PYTHON}}",
+    "{{ROOT}}\\scripts\\convergence_check.py",
+    "{{ROOT}}\\tests\\fixtures\\golden\\F-05\\ws",
+    "--json"
+  ],
+  "cwd": "{{ROOT}}"
+}

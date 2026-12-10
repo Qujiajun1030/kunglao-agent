@@ -1,0 +1,260 @@
+{
+  "hooks": {
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/round_closure.py"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/session_start.py"
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/compact_continuity.py"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/user_signal_capture.py"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/rt_read_barrier.py"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/env_check_gate.py"
+          }
+        ]
+      },
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/worker_budget.py"
+          }
+        ]
+      },
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/dispatch_gate.py"
+          }
+        ]
+      },
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/recall_inject.py"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__ghidra__.*|mcp__x64dbg__.*|mcp__frida__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/orchestrator_tool_guard.py"
+          }
+        ]
+      },
+      {
+        "matcher": "Read|Glob|Grep|Bash|Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/rt_read_barrier.py"
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/write_guard.py"
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/evidence_pin_guard.py"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/heartbeat_touch.py"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/orchestrator_tool_guard.py"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/write_guard.py"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/evidence_pin_guard.py"
+          }
+        ]
+      },
+      {
+        "matcher": "Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/skill_cue_gate.py"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/worker_budget.py"
+          }
+        ]
+      },
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/worker_pulse.py"
+          }
+        ]
+      },
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/state_anchor.py"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/violation_capture.py"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/bash_fact_guard.py"
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit|Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/cost_input_capture.py"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|Read|Glob|Grep|Edit|Write|MultiEdit|mcp__",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/step_record_capture.py"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/completion_gate.py"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 uv run --project C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi python C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/hooks/workguard_gate.py"
+          }
+        ]
+      }
+    ]
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "node C:/Users/70733/Documents/deepseek-harness/default-workspace/kunglao-agent-pi/kunglao-test-home-tk9en2vc/.claude/skills/kunglao-agent/scripts/statusline_render.mjs",
+    "timeout": 10
+  },
+  "enableAllProjectMcpServers": true
+}

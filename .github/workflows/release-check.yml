@@ -1,0 +1,474 @@
+# release-check.yml — kunglao-agent release contract gate (issue #80)
+#
+# Clean-environment validation of the release contract, split into four
+# parallel POSIX legs plus a Windows closure-path leg (issue #810: the
+# closure path never ran on the production host class — this leg runs
+# its test subset on a GitHub-hosted windows runner):
+#   lint-hygiene   CI YAML selfcheck + manifest/CLI/structural contracts
+#                  + the ruff static-analysis gate (#846)
+#   docs-contract  docs/README/governance contract tests (-m docs)
+#   unit-fast      pure-unit tier (-m "fast and not docs"), xdist -n auto
+#   integration    everything else (-m "not fast"), xdist -n auto — the
+#                  slow tier rides here on EVERY PR (stronger than a
+#                  nightly), so relocation never becomes removal
+#   Merge gate = all four jobs green; any red blocks (fail-loud, nothing
+#   dropped from the gate chain — the tier census pins the partition).
+#
+#   A bounded egress gate heads the run (runner-probe, #538): github.com
+#   connectivity is retried BEFORE any checkout, so transient self-hosted
+#   blips are absorbed instead of burning actions/checkout's 3-attempt
+#   budget and going red on infra.
+#
+# README test counts / "shipped" claims point at the receipt artifact.
+
+name: release-check
+
+concurrency:
+  # one live run per ref — a new push cancels the superseded run instead of
+  # queueing stale suites behind it (runner routing: see runner-probe)
+  group: release-check-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  push:
+    branches: [ "dev", "master" ]
+  pull_request:
+    branches: [ "dev", "master" ]
+
+env:
+  # uv picks the interpreter via this env on the GitHub-hosted tier
+  # (uv-managed 3.11 — see the provisioning step).
+  UV_PYTHON: python3.11
+
+# The four legs only read the repo and upload run artifacts — no write
+# surface is needed (CodeQL actions/missing-workflow-permissions).
+permissions:
+  contents: read
+
+jobs:
+  runner-probe:
+    # Owner routing (2026-11-18): GitHub-hosted ONLY. The repository is
+    # public (unlimited free hosted minutes) and the self-hosted slot was
+    # deregistered, so the long leg always rides ubuntu-latest with the
+    # native module deselected (portable-subset parity). The probe keeps
+    # the egress gate (#538) and the docs-only fast path; runner_long and
+    # is_selfhosted stay static for the downstream consumers.
+    runs-on: ubuntu-latest
+    outputs:
+      runner_long: ubuntu-latest
+      is_selfhosted: 'false'
+      docs_only: ${{ steps.docs.outputs.docs_only }}
+    steps:
+      - name: Connectivity gate — absorb egress blips before any checkout (#538)
+        # actions/checkout exposes no retry knob; THIS step is the
+        # checkout-retry mechanism (the pinned checkout SHA stays
+        # byte-identical). The self-hosted slot has lost github.com egress
+        # in seconds-to-minutes windows (GnuTLS -110 / ~134s connect
+        # timeouts — three integration legs poisoned on 2026-10-06 and
+        # 2026-10-09, each needing a manual `gh run rerun --failed`);
+        # checkout's built-in 3 retries (~2.5 min apart) burn inside one
+        # window. Probe https://api.github.com and retry every 20s for up
+        # to 10 minutes, then proceed — a real outage still fails loudly
+        # at the ceiling instead of hanging the queue.
+        # Ordering: the integration leg (needs: runner-probe) reaches its
+        # checkout only AFTER this gate passes, so one gate at the run
+        # head covers the leg that then checks out on hosted egress.
+        # lint-hygiene / docs-contract / unit-fast check out in parallel
+        # on GitHub-hosted runners (a different egress path, not the
+        # observed failure class); duplicating the gate per job would
+        # only add queue time, so it stays single at the head.
+        timeout-minutes: 12
+        run: |
+          set -eu
+          # per-probe cap (-m 10) so a hung connect cannot stall the loop
+          # past the ceiling; 600s total ~= 20 retry cycles at 20s cadence
+          deadline=$((SECONDS + 600))
+          failed=0
+          # Reachability, not authorization: a completed HTTP response
+          # (200, 301, 403 or 429 — the API's anonymous rate limit) proves
+          # the egress path works; only a connection-level failure (curl
+          # exit != 0, e.g. timeout/TLS) is an egress failure. The old -f
+          # treated a rate-limit 403 as "network down", failing runs whose
+          # checkout legs were demonstrably fine.
+          until curl -sS -m 10 -o /dev/null https://api.github.com; do
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::runner egress to github.com still down after 10 min of probes — failing loudly (issue #538); rerun when the runner's network heals"
+              exit 1
+            fi
+            failed=$((failed + 1))
+            echo "egress probe ${failed} failed — retrying in 20s"
+            sleep 20
+          done
+          echo "github.com egress OK (failed probes before success: ${failed})"
+      - name: Docs-only detection (markdown-only PRs take the fast path)
+        # A PR whose every changed file is documentation (docs/**, README*,
+        # *.md) cannot touch the deployed surface or the test suites — the
+        # heavy legs noop for it. API failure reads as NOT docs-only (the
+        # conservative full run).
+        id: docs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -eu
+          if [ -z "$PR" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          non_doc=$(gh api "repos/${{ github.repository }}/pulls/$PR/files?per_page=100" \
+            --jq '[.[] | select(.filename | test("^(docs/|README)|\\.md$") | not)] | length' \
+            || echo 1)
+          if [ "$non_doc" -eq 0 ]; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi
+
+
+  lint-hygiene:
+    # always the free tier, always parallel (owner routing 2026-10-07):
+    # these three legs are pure Python + uv — verified portable.
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Ensure git (baseline replay + receipt need it on gitless runners)
+      run: |
+        if ! command -v git >/dev/null 2>&1; then
+          sudo apt-get update
+          sudo apt-get install -y git
+        fi
+        git --version
+
+    - name: Install uv (documented dependency manager)
+      # Official installer (astral.sh). The former `pip install --user uv`
+      # broke when the runner image began enforcing PEP 668
+      # (externally-managed-environment) on its managed CPython — image
+      # rollout hit the queue mid-flight on 2026-09-03 and every PR run
+      # failed at this step with identical runner-side errors. The installer
+      # lands in ~/.local/bin (already exported to $GITHUB_PATH below).
+      run: |
+        curl -LsSf https://astral.sh/uv/install.sh | sh
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+    - name: Provision Python 3.11 (uv-managed, host-agnostic)
+      # GitHub-hosted ubuntu images no longer preinstall 3.11; uv
+      # fetches its managed build when absent (self-hosted: a no-op).
+      # Runs AFTER the uv install so both tiers share one path.
+      run: |
+        uv python install 3.11
+        uv run python --version
+
+    - name: CI YAML selfcheck (issue #147)
+      run: uv run python scripts/release_check_selfcheck.py
+
+    - name: Install dependencies (locked)
+      run: uv sync --locked
+
+    - name: Validate release manifest + CLI surface
+      run: uv run python scripts/release_receipt.py --check
+
+    - name: Check global-rule hard prohibitions subset (issue #99)
+      run: uv run python scripts/check_global_rule_subset.py
+
+    - name: Formal-content hygiene lint (scripts + tests)
+      # fail-loud gate: tracker refs / narrative markers / baseline ratchet
+      # over scripts/** and tests/** (constitution rule on formal content)
+      run: uv run python scripts/comment_hygiene_lint.py
+
+    - name: Manifest-vs-imports consistency gate (issue #467)
+      # fail-loud gate: the repo's hard third-party import surface
+      # (hooks/scripts/tools) must be covered by the repo pyproject
+      # [project].dependencies — code that lands before its manifest
+      # entry dies with ModuleNotFoundError under every deployed env.
+      run: uv run python scripts/dep_surface_gate.py
+
+    - name: Invocation hygiene lint (uv-run canonical form, 0.1.6 sweep)
+      # fail-loud gate: bare python/python3/pip invocations in skills/**,
+      # README.md and runtime .py spawn lines — the ONE legal form is
+      # `uv run --project <plugin-root> python <script> ...`; baseline is
+      # zero (ratchet by absence)
+      run: uv run python scripts/invocation_hygiene_lint.py
+
+    - name: Silent-except ratchet gate (issue #275)
+      # fail-loud gate: no-op-body except handlers over scripts/** and
+      # hooks/** — shrink-only per-file ledger (issue #275 batch 1: the
+      # ledger freezes the ~199-site inventory; growth fails, cleanup
+      # shrinks it in later batches)
+      run: uv run python scripts/silent_except_lint.py
+
+    - name: Ruff static-analysis gate (#846 CI leg for the #914 ratchet)
+      # fail-loud gate: the full scripts/ hooks/ tools/ surface must be
+      # ruff-clean under the pyproject ruleset (line-length 100, blunder-
+      # level rules). The #914 legacy ratchet — the per-file-ignores
+      # grandfather block at the tail of [tool.ruff.lint.per-file-ignores]
+      # — is the ONLY sanctioned suppression, and it is shrink-only
+      # (cleared as files are touched; a touched file must land at zero
+      # violations). New or re-touched code introducing a violation
+      # without a ledger entry goes red here; clearing debt lets the
+      # entry shrink in the same change.
+      run: uv run ruff check scripts/ hooks/ tools/
+
+    - name: Formal-code marker ratchet (issue/version numbers in comments)
+      run: uv run python scripts/formal_code_lint.py
+
+    - name: Structural integrity check (issue #141)
+      run: uv run python scripts/structural_check.py .
+
+  docs-contract:
+    # always the free tier, always parallel (owner routing 2026-10-07):
+    # these three legs are pure Python + uv — verified portable.
+    # (the integration leg rides ubuntu-latest too — hosted-only routing).
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Ensure git
+      run: |
+        if ! command -v git >/dev/null 2>&1; then
+          sudo apt-get update && sudo apt-get install -y git
+        fi
+        git --version
+
+    - name: Install uv (documented dependency manager)
+      run: |
+        curl -LsSf https://astral.sh/uv/install.sh | sh
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+    - name: Provision Python 3.11 (uv-managed, host-agnostic)
+      # GitHub-hosted ubuntu images no longer preinstall 3.11; uv
+      # fetches its managed build when absent (self-hosted: a no-op).
+      # Runs AFTER the uv install so both tiers share one path.
+      run: |
+        uv python install 3.11
+        uv run python --version
+
+    - name: Install dependencies (locked)
+      run: uv sync --locked
+
+    - name: Docs / governance contract tier
+      run: uv run python -m pytest -m docs -n auto --dist loadgroup -q --junitxml=.pytest-docs.xml
+
+  unit-fast:
+    needs: runner-probe
+    # always the free tier, always parallel (owner routing 2026-10-07):
+    # these three legs are pure Python + uv — verified portable.
+    # (the integration leg rides ubuntu-latest too — hosted-only routing).
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Ensure git
+      run: |
+        if ! command -v git >/dev/null 2>&1; then
+          sudo apt-get update && sudo apt-get install -y git
+        fi
+        git --version
+
+    - name: Install uv (documented dependency manager)
+      run: |
+        curl -LsSf https://astral.sh/uv/install.sh | sh
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+    - name: Provision Python 3.11 (uv-managed, host-agnostic)
+      # GitHub-hosted ubuntu images no longer preinstall 3.11; uv
+      # fetches its managed build when absent (self-hosted: a no-op).
+      # Runs AFTER the uv install so both tiers share one path.
+      run: |
+        uv python install 3.11
+        uv run python --version
+
+    - name: Install dependencies (locked)
+      if: needs.runner-probe.outputs.docs_only != 'true'
+      run: uv sync --locked
+
+    - name: Fast unit tier (xdist parallel)
+      if: needs.runner-probe.outputs.docs_only != 'true'
+      # loadgroup keeps the machine-lock family + lock-probe module on one
+      # worker; the fast tier is their complement on this leg.
+      run: uv run python -m pytest -m "fast and not docs" -n auto --dist loadgroup -q --junitxml=.pytest-fast.xml
+
+    - name: Upload fast-tier junit (observation artifact)
+      if: needs.runner-probe.outputs.docs_only != 'true'
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: pytest-fast-junit-${{ github.sha }}
+        path: .pytest-fast.xml
+        if-no-files-found: error
+
+  integration:
+    needs: runner-probe
+    # Hosted-only routing (owner decision 2026-11-18): the env-bound
+    # native module (aarch cross-compiler + exec-permitted fixtures —
+    # proven RED on ubuntu-latest) is DESELECTED for portable-subset
+    # parity; the full-suite slot returns when a self-hosted runner is
+    # registered again.
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        # Gate 4 (#663) attests the mutation baseline's base_commit is an
+        # ancestor of HEAD; the default depth-1 checkout cannot resolve
+        # that ancestry (the baseline commit is absent from the clone),
+        # so this leg fetches full history.
+        fetch-depth: 0
+
+    - name: Ensure git
+      run: |
+        if ! command -v git >/dev/null 2>&1; then
+          sudo apt-get update && sudo apt-get install -y git
+        fi
+        git --version
+
+    - name: Install uv (documented dependency manager)
+      run: |
+        curl -LsSf https://astral.sh/uv/install.sh | sh
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+    - name: Provision Python 3.11 (uv-managed, host-agnostic)
+      # GitHub-hosted ubuntu images no longer preinstall 3.11; uv
+      # fetches its managed build when absent (self-hosted: a no-op).
+      # Runs AFTER the uv install so both tiers share one path.
+      run: |
+        uv python install 3.11
+        uv run python --version
+
+    - name: Install dependencies (locked)
+      if: needs.runner-probe.outputs.docs_only != 'true'
+      run: uv sync --locked
+
+    - name: Integration + slow tier (xdist parallel)
+      if: needs.runner-probe.outputs.docs_only != 'true'
+      # #463 quality-gate framework, AMENDED by #807: coverage stays
+      # observation at the pytest.ini level (no --cov-fail-under anywhere),
+      # but the MEASURED SET (scripts/ + hooks/) is now ENFORCED in CI via
+      # the coverage_floor.py steps below — a raise-only ratchet
+      # (coverage-floor.json), never a static threshold. Gate 4 (mutation
+      # validity) remains the primary effectiveness metric; the quality
+      # gates are documented in devkit/docs/quality_gates.md and run via
+      # `uv run python devkit/quality_gates.py` (Gate 2 IS pytest green,
+      # but Coverage / Test-Count are observation not KPI).
+      run: |
+        DESELECT=""
+        if [ "${{ needs.runner-probe.outputs.is_selfhosted }}" != "true" ]; then
+          # free-tier overflow: the env-bound native tier needs our host
+          # toolchains — deselect it there (CircleCI portable-subset parity)
+          DESELECT="--deselect tests/test_eval_native_332.py"
+        fi
+        uv run python -m pytest -m "not fast" -n auto --dist loadgroup -q \
+          $DESELECT --junitxml=.pytest-result.xml \
+          --cov=scripts --cov=hooks \
+          --cov-report=json:coverage.json \
+          --cov-report=xml --cov-report=term
+
+    - name: Coverage floor — measured set (#807, amends #564 observation)
+      # The #807 gate: measured-set (scripts/ + hooks/) coverage must meet
+      # the raise-only ratchet floor in coverage-floor.json. Failing below
+      # floor is red; the fix is REAL tests on the measured set, never
+      # bar-lowering (tests/test_coverage_floor_ratchet_807.py pins the
+      # absolute minimum and the raise-only semantics).
+      if: needs.runner-probe.outputs.docs_only != 'true'
+      run: uv run python scripts/coverage_floor.py check --coverage-json coverage.json
+
+    - name: Coverage floor ratchet monotone (#807 — floor may only move UP)
+      # PRs may not lower the ratchet vs the base branch. fetch-depth: 0
+      # above already fetched every branch with full history, so read the
+      # local origin/<base> ref directly (never a --depth=1 fetch here:
+      # it would graft the checkout AND break the mutation-baseline
+      # ancestry check in the quality-gates step below).
+      if: github.event_name == 'pull_request' && needs.runner-probe.outputs.docs_only != 'true'
+      run: |
+        # fetch-depth: 0 already fetched every branch - use the local
+        # origin/<base> ref (no network; a fetch here was both flaky and
+        # unnecessary). Fetch only if the ref is somehow missing.
+        BASE="origin/${{ github.event.pull_request.base.ref }}"
+        git rev-parse --verify -q "$BASE" >/dev/null \
+          || git fetch origin "${{ github.event.pull_request.base.ref }}"
+        uv run python scripts/coverage_floor.py monotone --base-ref "$BASE"
+
+    - name: Upload coverage report (observation only, #463)
+      if: needs.runner-probe.outputs.docs_only != 'true'
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: coverage-${{ github.sha }}
+        path: coverage.xml
+        if-no-files-found: warn
+
+    - name: Run quality-gate framework (Gate 1 / 3 / 4 / 8 / 9)
+      # Gate 2 = pytest green (previous step). The other gates:
+      # Gate 1 = contract modules importable; Gate 3 = collect-only clean;
+      # Gate 4 = mutmut available; Gate 8 = governance binding (#867 —
+      # deprecated live callers / SKILL teaching shape / evals
+      # reconciliation); Gate 9 = tools/ CLI discovery-face registration
+      # (#866 — _INDEX.yaml registry + SKILL/references teaching, baseline
+      # ratchet). Cross-platform Python, NOT bash.
+      run: uv run python devkit/quality_gates.py 1 3 4 8 9
+
+    - name: Oracle self-check (issue #121)
+      run: uv run python scripts/kunglao_eval.py --oracle-selfcheck
+
+    - name: Generate release receipt (docs-only fast path — suite intentionally skipped)
+      # The docs-only fast path skipped the suite above, so no junit exists;
+      # the receipt then records the intentional skip explicitly
+      # (tests.not_run + reason) instead of erroring on the absent file.
+      # Same docs_only signal as the suite step — never a parallel detection.
+      if: needs.runner-probe.outputs.docs_only == 'true'
+      run: uv run python scripts/release_receipt.py --tests-not-run-fast-path --out release-receipt.json
+
+    - name: Generate release receipt
+      # The receipt counts the integration+slow junit (this leg). The fast
+      # and docs legs upload their junit artifacts alongside it, so the
+      # union is auditable from the three artifacts. This branch REQUIRES
+      # the junit: whenever the suite was supposed to run, a missing or
+      # crashed suite keeps the job red — no fast-path fallback here.
+      if: needs.runner-probe.outputs.docs_only != 'true'
+      run: uv run python scripts/release_receipt.py --pytest-junit .pytest-result.xml --out release-receipt.json
+
+    - name: Upload release receipt
+      # observation artifact, not a gate — self-hosted runners hit transient
+      # ECONNRESET on the artifacts endpoint; the receipt is also printed in logs
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: release-receipt-${{ github.sha }}
+        path: release-receipt.json
+        if-no-files-found: error
+
+  windows-closure:
+    # The production-host leg (issue #810): memory consolidation died
+    # 78/78 on Windows hosts because CI (macOS/Linux) could never
+    # execute the host class the product actually deploys to. GitHub-
+    # hosted windows runners are available on this public repo, so the
+    # closure-path test subset (support matrix + distill engine +
+    # compose + atomic-write leaf) runs on a real Windows host here.
+    # The injected-platform tests pin the semantics; this leg pins the
+    # host. Docs-only PRs skip it (same signal as the other legs).
+    needs: runner-probe
+    runs-on: windows-latest
+    if: needs.runner-probe.outputs.docs_only != 'true'
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Install uv (documented dependency manager)
+      # PowerShell installer — the sh installer is a no-go on Windows.
+      run: irm https://astral.sh/uv/install.ps1 | iex
+      shell: pwsh
+
+    - name: Put uv on PATH
+      run: Add-Content $env:GITHUB_PATH "$env:USERPROFILE\.local\bin"
+      shell: pwsh
+
+    - name: Provision Python 3.11 (uv-managed, host-agnostic)
+      run: |
+        uv python install 3.11
+        uv run python --version
+      shell: pwsh
+
+    - name: Install dependencies (locked)
+      run: uv sync --locked
+      shell: pwsh
+
+    - name: Closure-path suite on the production host class
+      run: uv run python -m pytest tests/test_platform_matrix_810.py tests/test_online_distill_engine_458.py tests/test_online_distill_e2e_458.py tests/test_common_leaf.py tests/test_strategy_compose_431.py tests/test_ws3_compose_lead_544.py -q -n 4
+      shell: pwsh
