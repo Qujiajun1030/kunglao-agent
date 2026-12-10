@@ -1,1 +1,0 @@
-{"mcpServers": {"Camoufox": {"type": "stdio", "command": "uvx", "args": ["camoufox-mcp"], "env": {"CAMOUFOX_API_KEY": "sk-leak-me"}}, "volatility": {"type": "stdio", "command": "vol", "args": []}}}

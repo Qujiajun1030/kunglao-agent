@@ -1,1 +1,0 @@
-{"hooks": {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": "python C:\\Users\\70733\\Documents\\deepseek-harness\\default-workspace\\kunglao-agent-pi\\hooks\\worker_budget.py"}]}]}}

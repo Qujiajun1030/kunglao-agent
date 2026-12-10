@@ -1,1 +1,0 @@
-{"mcpServers": {"Ghidra": {"type": "stdio", "command": "ghidra", "args": []}, "sequential-thinking": {"type": "stdio", "command": "st", "args": []}, "ida-pro-mcp": {"type": "stdio", "command": "ida", "args": []}, "virustotal": {"type": "stdio", "command": "vt", "args": []}, "ssh-mcp": {"type": "stdio", "command": "sshm", "args": []}}}
