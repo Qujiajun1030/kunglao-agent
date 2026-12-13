@@ -2,8 +2,18 @@
 
 > kunglao-agent 的 Pi Coding Agent 移植版。它把一个恶意样本（或任意逆向目标）收敛成
 > **字节级可证明、经独立盲验证的事实库**：收敛循环 + 机械 oracle + maker-checker 分离 +
-> 在线 RL 策略。Python 引擎（`scripts/`、`hooks/`、`tools/`）与上游完全一致，Pi 侧新增
+> 在线 RL 策略。Python 引擎保留上游主体，部分脚本加入了 Pi 运行时适配。Pi 侧新增
 > hook 桥接扩展与 `.pi/agents/` 代理定义。
+
+## 如何判断任务是否通过检查
+
+在 Pi 1.8.0 中，扩展在 `agent_before_settle` 事件里执行检查。请核对本轮工作区的 `.kunglao/stop-gate-result.json` 和时间戳。Pi 进程退出码为 0 也可能伴随 `blocked`。
+
+- `passed` 表示本轮停止检查通过。
+- `blocked` 表示有检查明确阻止完成。扩展最多追加一次模型请求来说明原因，这会消耗额外额度。仍被阻止时需人工复核。
+- `error` 表示检查执行异常。若记录缺失、写入失败、已过期或会话取消，均不能据此认定成功。
+
+启动提示通过 Pi 消息传递。可用 Node 26 运行 `node --test tests/pi-settlement.test.mjs`，此测试使用模拟钩子，不调用模型。
 
 ## 安装
 

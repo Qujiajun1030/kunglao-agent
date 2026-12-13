@@ -12,12 +12,10 @@
  * Contract (mirrors upstream docs):
  *   - PreToolUse hooks run BEFORE the tool executes. permissionDecision
  *     "deny" (or rc=2 without an allow) blocks the call; additionalContext
- *     is stashed into <ws>/.kunglao/injected/ for the orchestrator to read
- *     at the next dispatch batch (Pi has no mid-turn context injection from
- *     tool_call handlers; the migrated skill contract covers the read).
+ *     is archived locally and sent as a Pi custom message.
  *   - PostToolUse hooks run AFTER the tool completes; ledger writers, never
  *     blocking.
- *   - Stop hooks (completion_gate, workguard_gate) run on agent_settled and
+ *   - Stop hooks (completion_gate, workguard_gate) run on agent_before_settle and
  *     write <ws>/.kunglao/stop-gate-result.json.
  *   - The extension is inert outside a kunglao workspace (cwd must contain
  *     claim-register.yaml or task_spec.yaml, or KUNGLAO_WS is set).
@@ -30,7 +28,8 @@
  *   Read/Glob/Grep -> read/glob/grep   Edit|Write|MultiEdit -> edit|write
  *   Skill -> the /skill: input event  mcp__<server>__<tool> -> verbatim
  */
-import { type ExtensionAPI, isToolCallEventType } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { recordStop, verdict } from './lib/settlement.ts';
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync, appendFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -101,7 +100,8 @@ function runHook(ws: string, file: string, payload: Record<string, unknown>, tim
   return new Promise((done) => {
     const scriptPath = file.startsWith("hooks/") || file.startsWith("scripts/") ? join(PKG_ROOT, file) : join(PKG_ROOT, "hooks", file);
     const args = ["run", "--project", PKG_ROOT, "python", scriptPath, ...(argv ?? [])];
-    const child = spawn("uv", args, { cwd: ws, windowsHide: true });
+    const child = spawn("uv", args, { cwd: ws, windowsHide: true, env: { ...process.env, KUNGLAO_RUNTIME: 'pi', PYTHONUTF8: '1' } });
+    child.stdin.on('error', err => { stderr += String(err); });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (d) => (stdout += d));
@@ -144,7 +144,7 @@ function hookSpecific(parsed: Record<string, unknown> | null): Record<string, un
   if ("additionalContext" in parsed) return parsed; // legacy top-level shape
   return null;
 }
-function hbo_isObject(v: unknown): boolean {
+function hbo_isObject(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
@@ -216,13 +216,11 @@ function matcherHits(matcher: string, claudeToolName: string): boolean {
 }
 
 // -----------------------------------------------------------------------------------
-// Injection channel: Pi cannot inject context mid-turn from a tool_call
-// handler, so additionalContext lands in <ws>/.kunglao/injected/ and the
-// migrated skill contract has the orchestrator read it before each dispatch
-// batch. User-visible toast as well for immediate signal.
+// Keep a diagnostic copy independent of delivery to Pi.
 // -----------------------------------------------------------------------------------
-function injectContext(ws: string, text: string, ctx: { ui: { notify: (m: string, kind?: string) => void } }): void {
+function injectContext(ws: string, text: string, ctx: ExtensionContext, pi: ExtensionAPI): void {
   if (!text) return;
+  pi.sendMessage({customType:'kunglao-context', content:text, display:false});
   try {
     const dir = join(ws, ".kunglao", "injected");
     mkdirSync(dir, { recursive: true });
@@ -230,10 +228,9 @@ function injectContext(ws: string, text: string, ctx: { ui: { notify: (m: string
     const path = join(dir, `${stamp}.md`);
     writeFileSync(path, text, "utf8");
     appendFileSync(join(ws, ".kunglao", "injected-index.jsonl"), JSON.stringify({ ts: stamp, path, bytes: text.length }) + "\n", "utf8");
-  } catch {
-    /* injection is best-effort; hooks already logged to their ledgers */
+  } catch (error) {
+    ctx.ui.notify(`[kunglao] Context archive failed: ${error}`, 'warning');
   }
-  ctx.ui.notify(`[kunglao] hook injection stashed: ${text.slice(0, 120)}`, "warn");
 }
 
 function buildPayload(phase: string, claudeToolName: string, input: Record<string, unknown>, extra: Record<string, unknown>, ws: string): Record<string, unknown> {  return {
@@ -256,25 +253,39 @@ function summarizeResult(event: { content?: Array<{ type: string; text?: string 
 }
 
 export default function (pi: ExtensionAPI) {
-  let wsCache: string | null | undefined;
+  let sessionDir = process.cwd();
+  let startup = '';
+  let retried = false;
 
   function ws(ctxCwd: string): string | null {
-    if (wsCache === undefined) wsCache = workspaceRoot(ctxCwd);
-    return wsCache;
+    return workspaceRoot(ctxCwd);
   }
 
   // ---- SessionStart: constitution notice + activation renewal -------------
   pi.on("session_start", async (_event, ctx) => {
+    sessionDir = ctx.cwd;
+    startup = '';
+    retried = false;
     const root = ws(ctx.cwd);
     if (!root) return;
     try {
       const r = await runHook(root, "session_start.py", buildPayload("SessionStart", "", {}, {}, root), 15000);
-      if (r.stdout.trim()) process.stdout.write(`[kunglao] ${r.stdout.trim()}\n`);
-    } catch { /* fail-open */ }
+      if (r.code !== 0) throw new Error(`session_start rc=${r.code}`);
+      startup = r.stdout.trim();
+    } catch (e) { ctx.ui.notify(`[kunglao] ${e}`, 'warning'); console.error('[kunglao]', String(e)); }
     // Single writer for .hook_state.json stays hook_activation.py (#445).
     try {
-      await runHook(root, "scripts/hook_activation.py", {}, 15000, [root, "--renew"]);
-    } catch { /* fail-open */ }
+      const renewal = await runHook(root, "scripts/hook_activation.py", {}, 15000, [root, "--renew"]);
+      if (renewal.code !== 0) throw new Error(`renew rc=${renewal.code}`);
+    } catch (e) { ctx.ui.notify(`[kunglao] ${e}`, 'warning'); console.error('[kunglao]', String(e)); }
+  });
+
+  pi.on('before_agent_start', () => {
+    retried = false;
+    if (!startup) return;
+    const content = startup;
+    startup = '';
+    return {message: {customType:'kunglao-start', content, display:false}};
   });
 
   // ---- UserPromptSubmit: signal capture + RT arming + skill cue gate -------
@@ -292,11 +303,11 @@ export default function (pi: ExtensionAPI) {
       if (hbo_isObject(hso)) {
         const deny = hso.permissionDecision === "deny";
         if (deny) {
-          ctx.ui.notify(denyReason(hso as Record<string, unknown>, r.stderr), "warn");
+          ctx.ui.notify(denyReason(hso as Record<string, unknown>, r.stderr), "warning");
           return { action: "handled" as const };
         }
         const ctx2 = hso.additionalContext;
-        if (typeof ctx2 === "string" && ctx2) injectContext(root, ctx2, ctx);
+        if (typeof ctx2 === "string" && ctx2) injectContext(root, ctx2, ctx, pi);
       }
       return;
     }
@@ -305,7 +316,7 @@ export default function (pi: ExtensionAPI) {
       const hso = hookSpecific(parseHookJson(r.stdout));
       if (hbo_isObject(hso)) {
         const ctx2 = hso.additionalContext;
-        if (typeof ctx2 === "string" && ctx2) injectContext(root, ctx2, ctx);
+        if (typeof ctx2 === "string" && ctx2) injectContext(root, ctx2, ctx, pi);
       }
     }
   });
@@ -317,9 +328,7 @@ export default function (pi: ExtensionAPI) {
     const piName = event.toolName;
     const claudeName = claudeToolNameForPi(piName);
     let input: Record<string, unknown> = {};
-    if (isToolCallEventType("bash", event) && event.input && typeof event.input === "object") {
-      input = event.input as Record<string, unknown>;
-    } else if (event.input && typeof event.input === "object") {
+    if (event.input && typeof event.input === "object") {
       input = event.input as Record<string, unknown>;
     }
     input = normalizeInput(piName, input);
@@ -334,7 +343,7 @@ export default function (pi: ExtensionAPI) {
           return { block: true, reason: denyReason(hso as Record<string, unknown>, r.stderr), terminate: false };
         }
         const addCtx = hso.additionalContext;
-        if (typeof addCtx === "string" && addCtx) injectContext(root, addCtx, ctx);
+        if (typeof addCtx === "string" && addCtx) injectContext(root, addCtx, ctx, pi);
       } else if (r.code === 2) {
         return { block: true, reason: r.stderr.trim() || `blocked by kunglao hook ${row.file}` };
       } else if (r.code !== 0 && r.code > 0) {
@@ -365,49 +374,43 @@ export default function (pi: ExtensionAPI) {
   });
 
   // ---- Stop gates: completion gate + workguard on final settle -------------
-  pi.on("agent_settled", async (_event, ctx) => {
+  pi.on("agent_before_settle", async (event, ctx) => {
+    if (event.outcome !== 'completed' || event.continue) return;
     const root = ws(ctx.cwd);
     if (!root) return;
-    const verdicts: Array<Record<string, unknown>> = [];
+    const verdicts: ReturnType<typeof verdict>[] = [];
     for (const file of STOP_HOOKS) {
       const r = await runHook(root, file, buildPayload("Stop", "", {}, {}, root), 45000);
       const parsed = parseHookJson(r.stdout);
-      const hso = hookSpecific(parsed);
-      verdicts.push({
-        hook: file,
-        rc: r.code,
-        blocked: r.code === 2 || (hbo_isObject(hso) && hso.permissionDecision === "deny"),
-        additionalContext: hbo_isObject(hso) ? hso.additionalContext : undefined,
-        stderr_tail: r.stderr.slice(-2000),
-      });
+      verdicts.push(verdict(file, r.code, parsed ?? (r.stdout.trim() ? {decision:'invalid'} : null), r.stderr));
     }
+    let status: ReturnType<typeof recordStop> = 'error';
     try {
-      writeFileSync(join(root, ".kunglao", "stop-gate-result.json"), JSON.stringify({ ts: new Date().toISOString(), verdicts }, null, 2), "utf8");
-    } catch { /* best-effort */ }
-    const anyBlocked = verdicts.some((v) => v.blocked);
-    if (anyBlocked) {
-      try {
-        pi.sendMessage(
-          `[kunglao] Stop gates blocked: ${verdicts.filter((v) => v.blocked).map((v) => v.hook).join(", ")} — see .kunglao/stop-gate-result.json`,
-          { deliverAs: "steer" },
-        );
-      } catch {
-        /* best-effort steering message */
-      }
+      status = recordStop(root, verdicts);
+    } catch (err) {
+      console.error('[kunglao] Stop record failed:', String(err));
     }
+    if (status === 'passed') return;
+    // Pi evaluates canContinue after appending the custom message below.
+    const retry = status === 'blocked' && !retried && !verdicts.some(v => v.error);
+    retried = true;
+    const content = `[kunglao] Completion ${status}. Do not report success. ${verdicts.filter(v=>v.blocked || v.error).map(v=>v.hook).join(', ')}. ${retry ? 'Summarize the outstanding checks for the user without calling tools.' : 'Manual review required.'}`;
+    ctx.ui.notify(content, 'warning');
+    console.error(content);
+    return {entries:[{type:'custom_message' as const, customType:'kunglao-stop', content, display:true}], continue:retry};
   });
 
   // ---- SubagentStop: round closure (picc-subagents lifecycle events) -------
   pi.events.on("subagents:completed", (data) => {
-    const root = ws(process.cwd());
+    const root = ws(sessionDir);
     if (!root) return;
     const payload = buildPayload("SubagentStop", "Agent", { subagent_type: (data as { type?: string })?.type ?? "Agent" }, { agent_result_summary: String((data as { result?: unknown })?.result ?? "") }, root);
     void runHook(root, "round_closure.py", payload, 45000);
   });
 
   // ---- PreCompact: continuity ---------------------------------------------
-  pi.on("session_before_compact", async () => {
-    const root = ws(pi.cwd);
+  pi.on("session_before_compact", async (_event, ctx) => {
+    const root = ws(ctx.cwd);
     if (!root) return;
     await runHook(root, "compact_continuity.py", buildPayload("PreCompact", "", {}, {}, root), 30000);
   });
