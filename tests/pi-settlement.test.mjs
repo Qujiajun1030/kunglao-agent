@@ -75,6 +75,16 @@ test('mock session delivers context, skips cancellation and bounds retries', asy
   assert.equal(handlers.before_agent_start(), undefined);
   await handlers.input({text:'hello'},ctx);
   assert.equal(messages[0].content,'sample');
+  const compactMessages = () => messages.filter(m=>m.customType==='kunglao-compact');
+  await handlers.session_before_compact({},ctx);
+  handlers.session_compact_failed();
+  await handlers.session_compact({},ctx);
+  assert.equal(compactMessages().length,0);
+  await handlers.session_before_compact({},ctx);
+  await handlers.session_compact({},ctx);
+  await handlers.session_compact({},ctx);
+  assert.equal(compactMessages().length,1);
+  assert.equal(compactMessages()[0].content,'example notice');
   const stop = handlers.agent_before_settle;
   await stop({outcome:'aborted'},ctx);
   assert.equal(existsSync(join(cwd,'.kunglao','stop-gate-result.json')),false);

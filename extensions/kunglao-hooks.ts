@@ -254,6 +254,7 @@ function summarizeResult(event: { content?: Array<{ type: string; text?: string 
 
 export default function (pi: ExtensionAPI) {
   let sessionDir = process.cwd();
+  let compactRoot: string | undefined;
   let startup = '';
   let retried = false;
 
@@ -264,6 +265,7 @@ export default function (pi: ExtensionAPI) {
   // ---- SessionStart: constitution notice + activation renewal -------------
   pi.on("session_start", async (_event, ctx) => {
     sessionDir = ctx.cwd;
+    compactRoot = undefined;
     startup = '';
     retried = false;
     const root = ws(ctx.cwd);
@@ -410,9 +412,28 @@ export default function (pi: ExtensionAPI) {
 
   // ---- PreCompact: continuity ---------------------------------------------
   pi.on("session_before_compact", async (_event, ctx) => {
+    compactRoot = undefined;
     const root = ws(ctx.cwd);
     if (!root) return;
-    await runHook(root, "compact_continuity.py", buildPayload("PreCompact", "", {}, {}, root), 30000);
+    const result = await runHook(root, "compact_continuity.py", buildPayload("PreCompact", "", {}, {}, root), 30000);
+    if (result.code === 0) compactRoot = root;
+    else ctx.ui.notify(`[kunglao] PreCompact failed (${result.code})`, 'warning');
+  });
+  pi.on('session_compact_failed', () => { compactRoot = undefined; });
+  pi.on('session_compact', async (_event, ctx) => {
+    // Pi emits session_compact without another session_start. Pair the two
+    // events once, leaving note expiry and consumption to the Python hook.
+    const root = compactRoot;
+    compactRoot = undefined;
+    if (!root || root !== ws(ctx.cwd)) return;
+    const r = await runHook(root, 'session_start.py',
+      buildPayload('SessionStart', '', {}, {source:'compact'}, root), 15000);
+    if (r.code !== 0 || !r.stdout.trim()) {
+      ctx.ui.notify(`[kunglao] Missing context after compaction (rc=${r.code})`, 'warning');
+      return;
+    }
+    startup = '';
+    pi.sendMessage({customType:'kunglao-compact', content:r.stdout.trim(), display:false});
   });
 }
 

@@ -15,6 +15,16 @@
 
 启动提示通过 Pi 消息传递。可用 Node 26 运行 `node --test tests/pi-settlement.test.mjs`，此测试使用模拟钩子，不调用模型。
 
+## 文档会话恢复测试
+
+在仓库根目录用 PowerShell 7 运行。测试使用当前配置的模型，会消耗额度。它在临时目录创建两个项目，仅信任测试项目的局部配置，禁用工具和 MCP，并显式加载本仓库的桥接扩展。测试会终止自己启动的一个 Pi 子进程。输出目录保留会话和 `report.json`。
+
+```powershell
+node tests/pi-recovery.mjs "$(npm root -g)/@earendil-works/pi-coding-agent/dist/bundle/cli.js"
+```
+
+测试先验证两个普通文档会话中已保存的编号各自可恢复、原始用户登记各出现一次。随后在其中一个项目启用工作区标记，触发手动压缩，重新打开后确认摘要保留编号，压缩提示只出现一次。测试范围不含外部工具写入去重、同目录多进程竞争或自动压缩的长时间运行。
+
 ## 安装
 
 已发布后（本仓库同步到 GitHub）：
