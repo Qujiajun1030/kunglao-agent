@@ -29,8 +29,22 @@ pi install git:github.com/Qujiajun1030/kunglao-agent
 pi install ./path/to/kunglao-agent-pi
 ```
 
-包装好后即：`skills/` 6 个 skill 以 `/skill:` 前缀命令可调；`.pi/agents/` 下 5 个子代理类型
-经 picc-subagents 的 `Agent` 工具分发；`.claude-plugin/` 已退休，市场发现不再触发。
+Pi 可注册 6 个 `/skill:` 命令。子代理依赖独立的 picc-subagents 扩展。0.1.3 版按当前项目及用户级目录发现角色。仅安装 Pi 包时，空白项目不会自动继承包内的 5 份角色定义。请在目标项目核对 `/agents` 中的角色列表。
+
+### 文档协作测试
+
+在 Windows PowerShell 7 中从仓库根目录运行以下命令。使用已配置模型的 Pi 1.8.0，测试会消耗模型额度。请避免同时全局加载另一份 picc-subagents。脚本在当前目录创建独立测试目录并保留报告，建议从仓库外运行测试以免提交临时产物。
+
+```powershell
+$runner = (Resolve-Path ./tests/pi-docs/run.ps1).Path
+Push-Location ..
+try {
+  npm install --prefix ./pi-doc-check --ignore-scripts --legacy-peer-deps --no-audit --no-fund @ladbabynpm/picc-subagents@0.1.3
+  & $runner -PluginDirectory ./pi-doc-check/node_modules/@ladbabynpm/picc-subagents
+} finally { Pop-Location }
+```
+
+`discovery.json` 记录项目与空目录的角色发现结果。`report.json` 检查三个读取会话的运行时间重叠、复核总数 28 和取消回调。`negative.txt` 在主模型通过 Agent 工具正确转达错误文档的 FAIL 后生成。测试角色为 doc-reader 和 doc-checker，仓库内的五个角色只解析配置。测试依赖 0.1.3 的内部管理器接口，升级后需复测。
 
 ## 前置条件
 
