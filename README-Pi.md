@@ -27,19 +27,44 @@ node tests/pi-recovery.mjs "$(npm root -g)/@earendil-works/pi-coding-agent/dist/
 
 ## 安装
 
-已发布后（本仓库同步到 GitHub）：
+首次安装后，在目标项目中启动 Pi 并输入 `/kunglao-doctor`。也可以在终端运行下面的检查。`--no-mcp` 会阻止 Pi 在启动时连接 MCP 服务。
 
 ```bash
 pi install git:github.com/Qujiajun1030/kunglao-agent
+pi --no-session --no-mcp -p /kunglao-doctor
 ```
 
-发布前（本地路径安装，等价于把本目录当作 Pi 包）：
+开发时也可以只安装本地副本。用 `pi list` 核对来源，避免同时注册本地和 Git 两个副本。
 
 ```bash
 pi install ./path/to/kunglao-agent-pi
 ```
 
 Pi 可注册 6 个 `/skill:` 命令。子代理依赖独立的 picc-subagents 扩展。0.1.3 版按当前项目及用户级目录发现角色。仅安装 Pi 包时，空白项目不会自动继承包内的 5 份角色定义。请在目标项目核对 `/agents` 中的角色列表。
+
+### 如何读诊断结果
+
+- `Skills 6/6` 统计当前 Pi 注册的命令。`uv` 检查 PATH 中的文件位置，未执行 Python。
+- `Agent missing` 表示未注册该工具。若需要多代理，核对 `pi list` 中的 `@ladbabynpm/picc-subagents`。`inactive` 表示工具存在但当前未启用。`role files` 统计当前项目和用户目录里的角色文件，实际可用角色以 `/agents` 为准。
+- `MCP user` 和 `MCP project` 分别检查用户配置和 `.pi/mcp.json` 的基本结构。`missing` 表示该层没有配置，`invalid` 是可疑条目数，`disabled` 是显式禁用数，`overrides` 是仅修改用户级设置的条目数。诊断不显示配置值，不执行其中的命令。Pi 默认忽略未信任项目的配置，旧版 `.mcp.json` 也不会自动生效。
+- 需要连接验证时，先审阅配置，再用 `/mcp` 查看当前会话状态，或用 `pi mcp list --json` 查看文件配置的连接结果。后者可启动已启用的服务器，不加载扩展。
+
+### 更新与卸载
+
+Git 安装可用 `pi update git:github.com/Qujiajun1030/kunglao-agent` 更新。退出当前会话后重启，再运行诊断。卸载时运行 `pi remove git:github.com/Qujiajun1030/kunglao-agent` 并用 `pi list` 复核。其他独立安装的包需单独管理。
+
+Windows 检出时报 `Filename too long` 时，可在新开的 PowerShell 窗口临时启用 Git 长路径支持。关闭窗口后设置失效。也可在较短的路径检出并按本地副本安装。
+
+```powershell
+$env:GIT_CONFIG_COUNT='1'
+$env:GIT_CONFIG_KEY_0='core.longpaths'
+$env:GIT_CONFIG_VALUE_0='true'
+pi install git:github.com/Qujiajun1030/kunglao-agent
+```
+
+### 安装回归测试
+
+在仓库根目录运行 `node tests/pi-installation.mjs "$(npm root -g)/@earendil-works/pi-coding-agent/dist/bundle/cli.js"`。可选第二个参数是已下载的 picc-subagents 扩展入口路径。测试使用临时 Pi 配置和本地示例 MCP 服务，无需模型。输出的临时目录保留用于复核。
 
 ### 文档协作测试
 
@@ -74,8 +99,7 @@ try {
 /skill:kunglao-agent:analysis ~/cases/my-target
 ```
 
-分析跑起来后就可以走开：编排器自行派发 worker（maker）采集证据、写事实文件，
-redteam（checker）盲验证，settler 结算 RL 信用，verdict-scorer 出确定性终局评分。
+首次运行请人工核对角色可用性和本轮停止记录。文档协作测试不覆盖所有业务角色。
 
 交付物：
 
@@ -113,8 +137,7 @@ hooks 行为均保持不变。
 
 ## English quickstart
 
-Install (once published): `pi install git:github.com/Qujiajun1030/kunglao-agent`;
-before publication: `pi install ./path/to/kunglao-agent-pi`.
+Install with `pi install git:github.com/Qujiajun1030/kunglao-agent` or use a local checkout with `pi install ./path/to/kunglao-agent-pi`. Run `pi --no-session --no-mcp -p /kunglao-doctor` for a local diagnostic.
 
 Prereqs: uv (Python 3.10+), the same RE toolchain as upstream (Ghidra/IDA, MCP servers
 `ghidra` + `sequential-thinking`; `camoufox-reverse` for web), and a VM channel

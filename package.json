@@ -5,7 +5,7 @@
   "keywords": ["pi-package"],
   "license": "AGPL-3.0-only",
   "pi": {
-    "extensions": ["extensions/kunglao-hooks.ts"],
+    "extensions": ["extensions/kunglao-hooks.ts", "extensions/doctor.ts"],
     "skills": ["skills"],
     "changelogPath": "CHANGELOG.md"
   }
