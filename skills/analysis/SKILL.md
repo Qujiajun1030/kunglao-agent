@@ -1,15 +1,15 @@
 ---
-name: kunglao-agent:analysis
+name: kunglao-agent-analysis
 description: >-
   Enter the kunglao-agent convergence loop on an initialized workspace:
   dispatch specialist workers, verify evidence byte-by-byte, and drive the
   fact base to PROVEN convergence. The workspace must already be initialized
-  (see /skill:kunglao-agent:init).
+  (see /skill:kunglao-agent-init).
 arguments: [workspace]
 argument-hint: <workspace> (alias analyze) — no args → guided workspace prompt
 ---
 
-# kunglao-agent:analysis — convergence loop
+# kunglao-agent-analysis — convergence loop
 
 Enters the convergence-driven reverse-engineering loop on an initialized
 workspace. The loop dispatches specialist workers (static first), has an
@@ -19,7 +19,7 @@ fact base where every claim is byte-anchored, independently verified, and
 evidence-indexed.
 
 The workspace must already exist and be initialized (see
-`/skill:kunglao-agent:init`); a workspace that is not initialized is refused work.
+`/skill:kunglao-agent-init`); a workspace that is not initialized is refused work.
 
 ## Stale-workspace gate (machine-checkable)
 
@@ -38,15 +38,15 @@ Three terminal outcomes:
   registers (`completion_gate`, `violation_capture`, `_path_hygiene`,
   `orchestrator_tool_guard`) would silently not load — every gate the
   loop relies on would be missing. **Direct the operator to**
-  `/skill:kunglao-agent:upgrade <workspace>` and **stop**. The user must
+  `/skill:kunglao-agent-upgrade <workspace>` and **stop**. The user must
   explicitly run upgrade; do not auto-fix.
 - `status="no-stamp"` + `rc=5` → refuse and direct to
-  `/skill:kunglao-agent:init <workspace>` first.
+  `/skill:kunglao-agent-init <workspace>` first.
 - `status="deploy-drift"` + `rc=5` → refuse. The workspace carries deployed
   framework copies (`.pi/hooks`) whose digest no longer matches the
   skill package's deployment manifest — hand-edited copies, a missing
   digest carrier, or content deployed by an older skill build. Same
-  remediation: `/skill:kunglao-agent:upgrade <workspace>` (its refresh restores
+  remediation: `/skill:kunglao-agent-upgrade <workspace>` (its refresh restores
   the copies and re-stamps the carrier), then re-run the gate.
 
 The gate runs in <50ms and produces a parseable contract — call it once at
@@ -72,7 +72,7 @@ verify. Exit contract (never proceed on failure):
 - `rc=5` — identical to check-stale refusal : stale or missing stamp.
 - `rc=6` + stderr `event loop UNARMED — monitoring is not verifiably
   alive` — the loop-armed acceptance failed (no live listener, or no
-  refs left to act on). Direct to `/skill:kunglao-agent:resume`; do not
+  refs left to act on). Direct to `/skill:kunglao-agent-resume`; do not
   hand-wave a dispatch through.
 - `rc=7` + stderr `analysis entry refused - oracle anchors missing ...` —
   the required intake answers are not in `task_spec.yaml`
@@ -126,9 +126,9 @@ positional argument, so there is no separate partial-argument flow.
 
 ## Learned-skill lifecycle
 
-Skill authoring inside the loop is tool use, not a new action: a chain that needs a procedure skill writes a candidate with the existing `skill-create` capability into `<workspace>/.pi/skill-staging/` ONLY — never straight into `.pi/skills/` (a candidate is invisible to the loader until promoted). Promotion is evidence-gated: an executable cue that passes in the workspace plus at least two independent settled outcomes (distinct workspaces); a candidate touching gates, tools, credentials or the harness requires owner approval. A failed/refuted settled outcome for a chain that used the skill demotes it back to staging with a tombstone row (the settle pass wires this — never rank-based).
+Skill authoring is optional. If `skill-create` is absent from the active tools, skip automatic creation and report it as unavailable. Candidates go into `<workspace>/.pi/skill-staging/` ONLY — never straight into `.pi/skills/` (a candidate is invisible to the loader until promoted). Promotion is evidence-gated: an executable cue that passes in the workspace plus at least two independent settled outcomes (distinct workspaces); a candidate touching gates, tools, credentials or the harness requires owner approval. A failed/refuted settled outcome for a chain that used the skill demotes it back to staging with a tombstone row (the settle pass wires this — never rank-based).
 
 ## Examples
 
-- `/skill:kunglao-agent:analysis ~/cases/synth-dropper`
+- `/skill:kunglao-agent-analysis ~/cases/synth-dropper`
 - `/skill:kunglao-agent analysis ~/cases/synth-dropper` (main skill, subcommand form)

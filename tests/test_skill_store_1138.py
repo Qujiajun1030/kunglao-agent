@@ -30,6 +30,54 @@ from rlvr import skill_store as store  # noqa: E402
 FAMILY = "probe-skill"
 
 
+def test_pi_document_lifecycle(tmp_path, monkeypatch):
+    import os
+    import subprocess
+    ws = _ws(tmp_path, 'documents')
+    monkeypatch.setenv('KUNGLAO_RUNTIME', 'pi')
+    cli = os.environ.get('PI_TEST_CLI')
+
+    def visible(expected):
+        assert (ws / '.pi/skills' / FAMILY / 'SKILL.md').is_file() == expected
+        assert (ws / '.pi/skill-staging' / FAMILY / 'SKILL.md').is_file() != expected
+        assert not (ws / '.claude').exists()
+        if cli:
+            result = subprocess.run(['node', cli, '--mode', 'rpc', '--no-mcp',
+                                     '--approve', '--no-session'], cwd=ws,
+                                    env={**os.environ, 'PI_OFFLINE':'1',
+                                         'PI_CODING_AGENT_DIR': str(tmp_path/'profile')},
+                                    input='{"type":"get_commands"}\n', text=True,
+                                    capture_output=True, timeout=30, check=True)
+            commands = json.loads(result.stdout)['data']['commands']
+            assert any(c['name'] == 'skill:' + FAMILY for c in commands) == expected
+
+    _candidate(ws, cue_check='echo document')
+    visible(False)
+    assert store.promote(ws, FAMILY)['reason'] == 'insufficient-evidence'
+    _two_workspace_evidence(ws, tmp_path)
+    assert store.promote(ws, FAMILY)['promoted']
+    visible(True)
+    failed = _ws(tmp_path, 'revision')
+    _settle(failed, 'C-9', credited=False)
+    assert store.demote(ws, FAMILY, claim='C-9', outcome_ws=failed,
+                        verdict=store.OUTCOME_REFUTED)['demoted']
+    visible(False)
+
+
+def test_pi_optional_builtin_preserves_existing(tmp_path, monkeypatch):
+    import runpy
+    monkeypatch.setenv('KUNGLAO_RUNTIME', 'pi')
+    deploy = runpy.run_path(str(SCRIPTS / 'kunglao-init.py'))['_deploy_skills']
+    assert deploy(tmp_path, ['help'])['path'] == '.pi/skills/'
+    doc = tmp_path / '.pi/skills/help/SKILL.md'
+    assert doc.is_file()
+    doc.write_text('local notes', encoding='utf8')
+    with pytest.raises(ValueError, match='preserved'):
+        deploy(tmp_path, ['help'])
+    assert doc.read_text(encoding='utf8') == 'local notes'
+    assert not (tmp_path / '.claude').exists()
+
+
 # ------------------------------------------------------------------ helpers
 def _ws(tmp_path: Path, name: str) -> Path:
     ws = tmp_path / name
@@ -37,7 +85,7 @@ def _ws(tmp_path: Path, name: str) -> Path:
     return ws
 
 
-def _skill_md(cue_check: str | None = "true",
+def _skill_md(cue_check: str | None = "exit 0",
               timeout: float | str = 5) -> str:
     lines = ["---", f"name: {FAMILY}", "description: probe skill"]
     if cue_check is not None:
@@ -61,7 +109,7 @@ def _settle(ws: Path, claim: str, credited: bool = True) -> None:
 
 
 def _candidate(ws: Path, skill_md: str | None = None,
-               cue_check: str | None = "true") -> None:
+               cue_check: str | None = "exit 0") -> None:
     res = store.create_candidate(
         ws, FAMILY, skill_md if skill_md is not None else _skill_md(cue_check))
     assert res["created"], res
@@ -114,7 +162,7 @@ def test_promotion_without_cue_is_refused(tmp_path):
 
 def test_failing_cue_blocks_promotion(tmp_path):
     ws = _ws(tmp_path, "store")
-    _candidate(ws, _skill_md(cue_check="false"))
+    _candidate(ws, _skill_md(cue_check="exit 1"))
     _two_workspace_evidence(ws, tmp_path)
     res = store.promote(ws, FAMILY)
     assert res["promoted"] is False, res
@@ -125,7 +173,7 @@ def test_failing_cue_blocks_promotion(tmp_path):
 @pytest.mark.parametrize("skill_md,reason", [
     ("no frontmatter at all\n", "no-frontmatter"),
     ("---\nname: probe-skill\ndescription: probe\n---\n", "cue-missing"),
-    (_skill_md(cue_check="true", timeout="soon"), "cue-timeout-invalid"),
+    (_skill_md(timeout="soon"), "cue-timeout-invalid"),
 ])
 def test_unevaluable_cue_is_not_a_pass(tmp_path, skill_md, reason):
     ws = _ws(tmp_path, "store")

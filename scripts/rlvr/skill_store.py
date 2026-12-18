@@ -3,7 +3,7 @@
 """rlvr/skill_store.py — the workspace skill store: staging, admission,
 promotion and demotion for learned skills.
 
-Homes — one representation of a learned skill:
+Homes (Pi uses .pi in place of .claude):
 
     <ws>/.claude/skill-staging/<name>/   candidate; the skill loader does
                                          not read this tree
@@ -45,6 +45,7 @@ from pathlib import Path
 
 import yaml
 
+import hook_activation
 from harness_common import utc_now_z as _utc_now
 from kunglao_log import warn
 
@@ -98,12 +99,12 @@ _NAME_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 # --------------------------------------------------------------- root faces
 def staging_root(ws) -> Path:
     """The candidate root of one workspace; the loader never reads it."""
-    return Path(ws) / STAGING_REL
+    return Path(ws) / ('.pi/skill-staging' if hook_activation._pi_runtime() else STAGING_REL)
 
 
 def active_root(ws) -> Path:
     """The active skill root of one workspace (the native loader face)."""
-    return Path(ws) / ACTIVE_REL
+    return Path(ws) / ('.pi/skills' if hook_activation._pi_runtime() else ACTIVE_REL)
 
 
 def _require_ws(ws) -> Path:
@@ -130,7 +131,7 @@ def _home(ws: Path, name: str) -> tuple[str, Path] | None:
     if staged_ok and active_ok:
         raise RuntimeError(
             f"skill store: {name!r} exists in both homes "
-            f"({STAGING_REL} and {ACTIVE_REL})")
+            f"({staged.parent} and {active.parent})")
     if staged_ok:
         return "candidate", staged
     if active_ok:
@@ -283,7 +284,7 @@ def evaluate_cue(ws, name) -> dict:
 
 # ----------------------------------------------------------- candidate writes
 def create_candidate(ws, name, skill_md: str) -> dict:
-    """Create <ws>/.claude/skill-staging/<name>/SKILL.md atomically.
+    """Create the runtime-specific candidate SKILL.md atomically.
     Invalid names and name clashes are refused loudly."""
     ws_path = _require_ws(ws)
     skill = _valid_name(name)

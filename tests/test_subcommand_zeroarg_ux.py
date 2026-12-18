@@ -142,9 +142,9 @@ def test_root_menu_has_next_steps_guidance() -> None:
     body = _body(ROOT_SKILL)
     assert "next steps" in body.lower(), "menu missing a Next steps block"
     for state, command in (
-        ("uninitialized", "/skill:kunglao-agent:init"),
-        ("initialized", "/skill:kunglao-agent:analysis"),
-        ("unsure", "/skill:kunglao-agent:help"),
+        ("uninitialized", "/skill:kunglao-agent-init"),
+        ("initialized", "/skill:kunglao-agent-analysis"),
+        ("unsure", "/skill:kunglao-agent-help"),
     ):
         assert state in body.lower(), f"next-steps missing state: {state}"
         assert command in body, f"next-steps missing command for {state}: {command}"
@@ -204,7 +204,7 @@ def test_readme_command_table_matches_registry() -> None:
 # ---------------------------------------------------------------------------
 
 def test_init_no_args_section_is_defined() -> None:
-    """/skill:kunglao-agent:init bare: a '## No arguments' section prescribes the
+    """/skill:kunglao-agent-init bare: a '## No arguments' section prescribes the
     guided action — never a bare argparse-style error, never a guess."""
     raw = _no_args_section(_body(INIT))
     sec = raw.lower()

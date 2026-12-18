@@ -119,6 +119,7 @@ from _common import atomic_write_bytes, atomic_write_text  # noqa: E402  (#755 G
 import install_reference  # noqa: E402
 import template_version  # noqa: E402
 from hook_activation import (  # noqa: E402
+    _pi_runtime,
     ALWAYS_ARMED_HOOKS,
     always_arm,
     canonical_install_root,
@@ -436,6 +437,13 @@ def _item_agents_refresh(ws: Path, dry: bool) -> str:
         return "agents_refresh(dry)"
     try:
         init = _init_mod()
+        if init.hook_activation._pi_runtime():
+            items = init._deploy_agents(ws)
+            changed = [Path(i['path']).name for i in items if i['status'] == 'deployed']
+            detail = ('deployed=' + ','.join(changed) if changed else 'noop')
+            detail += f' unchanged={len(items) - len(changed)}'
+            _emit(ws, 'agents_refresh', detail)
+            return f'agents_refresh({detail})'
         names: tuple[str, ...] = tuple(init.CORE_AGENTS)
         src_dir = Path(init.AGENTS_SRC)
         dst_dir = ws / ".claude" / "agents"
@@ -581,7 +589,7 @@ def _build_current_frame(ws: Path, old_text: str,
         # global install.
         "skill_dir": (
             (ws / ".claude").as_posix()
-            if (ws / ".claude" / "pyproject.toml").is_file()
+            if not _pi_runtime() and (ws / ".claude" / "pyproject.toml").is_file()
             else canonical_install_root().as_posix()),
         "venv_path": venv_path,
     }
@@ -1360,7 +1368,10 @@ def _run_git(ws: Path, *args: str) -> subprocess.CompletedProcess:
 
 
 def _print_git_banner(ws: Path) -> None:
-    w = ws.as_posix()
+    import shlex
+    path = ws.as_posix()
+    w = ("'" + path.replace("'", "''") + "'" if sys.platform == 'win32'
+         else shlex.quote(path))
     print("kunglao-upgrade: this workspace had no git — a snapshot repo is "
           "now initialized and the post-upgrade state committed.")
     print("  Git here is a SNAPSHOT layer only: the workspace on disk is "
@@ -1909,6 +1920,20 @@ def _item_mcp_refresh(ws: Path, dry: bool) -> str:
     working user-level registration). Existing -> report-only: the user may
     have registered servers there and upgrade never clobbers them."""
     target = ws / ".mcp.json"
+    from hook_activation import _pi_runtime
+    if _pi_runtime():
+        present = target.is_file() and (ws / '.pi/mcp.json').is_file()
+        if dry:
+            return 'mcp_refresh(dry-present)' if present else 'mcp_refresh(dry)'
+        try:
+            _init_mod().scaffold_mcp(ws)
+            detail = 'noop: present' if present else 'created missing scaffold'
+            _emit(ws, 'mcp_scaffold_refresh', detail)
+            return f'mcp_refresh({detail})'
+        except OSError as exc:
+            _warn_line(f'kunglao-upgrade: WARN — MCP refresh skipped ({exc})')
+            _emit(ws, 'mcp_scaffold_refresh', f'warn:{exc}')
+            return f'mcp_refresh(warn: {type(exc).__name__})'
     if target.is_file():
         if dry:
             return "mcp_refresh(dry-present)"
@@ -2266,7 +2291,7 @@ def _anchor_backfill(ws: Path, dry_run: bool, resolve: dict | None,
         value = (resolve or {}).get(name)
         if isinstance(value, str) and value.strip():
             answers[name] = value
-    if answers:
+    if answers and not dry_run:
         try:
             oracle_anchors.validate_values(answers)
         except ValueError as exc:
@@ -2323,6 +2348,28 @@ def build_anchor_pending_doc(ws: Path, gaps: list[str]) -> dict:
     return doc
 
 
+def _pi_file_changes(ws: Path) -> list[Callable[[Path, bool], str]]:
+    """Compare only package-owned names. Never scan or prune legacy trees."""
+    init = _init_mod()
+    changes = []
+    if not all((ws / p).is_file() for p in ('.mcp.json', '.pi/mcp.json')):
+        changes.append(_item_mcp_refresh)
+    for name in init.PI_CORE_AGENTS:
+        role = Path('.pi/agents') / name
+        if not (ws / role).is_file() or (ws / role).read_bytes() != (_SCRIPTS.parent / role).read_bytes():
+            changes.append(_item_agents_refresh)
+            break
+    return changes
+
+
+def _pi_migration(ws: Path, dry: bool) -> list[str]:
+    items = [fn(ws, dry) for fn in _pi_file_changes(ws)]
+    if _vkey(template_version.read_workspace_version(ws)) < _vkey(template_version.read_skill_version()):
+        items.extend(fn(ws, dry) for fn in (
+            _item_claudemd_merge, _item_env_manifest_refresh, _item_toolchain_manifest))
+    return items
+
+
 def upgrade(ws: Path, dry_run: bool = False,
            items_out: list | None = None,
            resolve: dict | None = None) -> int:
@@ -2332,7 +2379,8 @@ def upgrade(ws: Path, dry_run: bool = False,
     # (owner ruling) — before the stamp refusal, before "already at
     # version", before the plan. Read-only here; the heal runs at the gated
     # write point (main path: after the items, inside the anchored window).
-    sl = _statusline_report(ws, dry_run)
+    pi = _pi_runtime()
+    sl = {"ok": True} if pi else _statusline_report(ws, dry_run)
     if origin is None:
         print("kunglao-upgrade: no version stamp on this workspace — "
               "cannot tell its shape. Run init on a fresh workspace.",
@@ -2347,7 +2395,30 @@ def upgrade(ws: Path, dry_run: bool = False,
     target = template_version.read_skill_version()
     target_key = _vkey(target)
 
-    plan = _plan_migrations(origin_key, target)
+    if pi:
+        if origin_key > target_key:
+            print(f'kunglao-upgrade: newer workspace {origin} left unchanged')
+            return RC_OK
+        if origin_key == target_key:
+            try:
+                repair = _pi_file_changes(ws)
+            except OSError as exc:
+                _warn_line(f'Pi workspace check failed: {exc}')
+                return RC_INCOMPLETE
+            if not repair:
+                rc, pending = _anchor_backfill(ws, dry_run, resolve, items_out)
+                if pending is not None:
+                    print(json.dumps(pending, ensure_ascii=False))
+                elif rc == RC_OK:
+                    print(f'kunglao-upgrade: already at version {origin}, Pi files current')
+                return rc
+            if not dry_run:
+                state, count = _probe_dirty(ws)
+                if state == 'dirty':
+                    return _refuse_dirty(ws, count)
+        plan = [(target, _pi_migration)]
+    else:
+        plan = _plan_migrations(origin_key, target)
     if origin_key >= target_key and not plan:
         # Currency is keyed on the UPDATE IDENTITY — the source tree's
         # head hash (manifest digest as the non-git fallback) — never the
@@ -2441,7 +2512,7 @@ def upgrade(ws: Path, dry_run: bool = False,
 
     if dry_run:
         print(f"kunglao-upgrade: dry-run {origin} -> {target}")
-        for tx_item in ("tx_prune(dry)", "tx_deploy(dry)"):
+        for tx_item in (() if pi else ("tx_prune(dry)", "tx_deploy(dry)")):
             print(f"  [{target}] {tx_item}")
             if items_out is not None:
                 items_out.append({"name": tx_item, "action": "noop",
@@ -2452,7 +2523,7 @@ def upgrade(ws: Path, dry_run: bool = False,
                 if items_out is not None:
                     items_out.append({"name": item, "action": "noop",
                                        "detail": "dry-run"})
-        tx_check = "tx_selfcheck(dry)"
+        tx_check = "pi_files_check(dry)" if pi else "tx_selfcheck(dry)"
         print(f"  [{target}] {tx_check}")
         if items_out is not None:
             items_out.append({"name": tx_check, "action": "noop",
@@ -2460,6 +2531,8 @@ def upgrade(ws: Path, dry_run: bool = False,
         # the required intake answers: report their state in the plan,
         # write nothing (the dry run never pends)
         _anchor_backfill(ws, dry_run=True, resolve=resolve, items_out=items_out)
+        if pi:
+            return RC_OK
         # #752 D6: planned sweep surfaces in the dry-run plan, writes nothing
         # the dry-run plan must speak the same predicate as the
         # applied sweep — outside-only in a deployed workspace.
@@ -2516,25 +2589,19 @@ def upgrade(ws: Path, dry_run: bool = False,
     applied = 0
     _emit_event("migration-start", "ok", f"{origin}->{target} migrations={len(plan)}")
     try:
-        # ---- transaction step 2: remove the old tree -------------------
-        # outright (the snapshot is the safety net); loud events on both
-        # faces so the trail names the step that moved the tree.
-        tx_step = _tx_prune_old_files(ws)
-        applied += 1
-        print(f"  [{target}] {tx_step} ok")
-        _emit(ws, "upgrade_item", tx_step)
-        _emit_event("tx-prune", "ok", tx_step)
-        if items_out is not None:
-            items_out.append({"name": tx_step, "action": "applied",
-                               "detail": "transaction-step-2"})
-        # ---- transaction step 3: deploy the new tree -------------------
-        tx_step = _tx_deploy_files(ws)
-        applied += 1
-        print(f"  [{target}] {tx_step} ok")
-        _emit(ws, "upgrade_item", tx_step)
-        if items_out is not None:
-            items_out.append({"name": tx_step, "action": "applied",
-                               "detail": "transaction-step-3"})
+        # Pi loads the installed package directly. Only legacy deployments
+        # own a copied framework tree to prune and replace.
+        if not pi:
+            for step, deploy in enumerate((_tx_prune_old_files, _tx_deploy_files), 2):
+                tx_step = deploy(ws)
+                applied += 1
+                print(f"  [{target}] {tx_step} ok")
+                _emit(ws, "upgrade_item", tx_step)
+                if step == 2:
+                    _emit_event("tx-prune", "ok", tx_step)
+                if items_out is not None:
+                    items_out.append({"name": tx_step, "action": "applied",
+                                      "detail": f"transaction-step-{step}"})
         # ---- transaction step 4: config faces (the migration plan) -----
         for v, fn in plan:
             for item in fn(ws, dry=False):
@@ -2594,16 +2661,24 @@ def upgrade(ws: Path, dry_run: bool = False,
         # #758 G4: gated by the SAME frame predicate as the migration item —
         # otherwise this tail would bypass the gate and lie anyway. Silent:
         # the item above already emitted the one WARN this run needs.
-        _guarded_stamp_refresh(ws, version=target, warn=False)
+        if not pi or origin_key < target_key:
+            _guarded_stamp_refresh(ws, version=target, warn=False)
         _emit_event("stamp", "ok", f"version={target}")
         # ---- transaction step 5: the selfcheck gate --------------------
         # The verdict decides step 6 (reload prompt) vs step 7 (rollback):
         # a blocker raises TxSelfcheckFailure into the tail handler below,
         # which rolls the tree back to the pre-migration snapshot.
-        _tx_selfcheck(ws)
-        _emit(ws, "upgrade_item", "tx_selfcheck(strict pass)")
+        if pi:
+            stamped = template_version.read_workspace_version(ws)
+            if _pi_file_changes(ws) or not stamped or _vkey(stamped) != target_key:
+                raise TxSelfcheckFailure('Pi workspace files or version stamp incomplete')
+            checked = 'pi_files_check(pass)'
+        else:
+            _tx_selfcheck(ws)
+            checked = 'tx_selfcheck(strict pass)'
+        _emit(ws, "upgrade_item", checked)
         if items_out is not None:
-            items_out.append({"name": "tx_selfcheck(strict pass)",
+            items_out.append({"name": checked,
                                "action": "applied",
                                "detail": "transaction-step-5"})
         _emit(ws, "upgrade", f"{origin}->{target} items={applied}")
@@ -2613,6 +2688,9 @@ def upgrade(ws: Path, dry_run: bool = False,
         # transaction tail: the migrated state lands as the second commit
         # (snapshot -> migrated); WARN-only on failure.
         _success_commit(ws, origin, target)
+        if pi:
+            print('kunglao-upgrade: restart Pi to reload the workspace')
+            return RC_OK
         # #752 D6 — residual-scavenger end step; WARN-only, exit code
         # untouched. Guarded separately from #753's atomic finish: a sweep
         # bug must neither flip this upgrade to RC_INCOMPLETE nor pass

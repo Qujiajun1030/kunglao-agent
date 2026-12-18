@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Kunglao · 活动监视器</title>
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <strong><i data-i="activity"></i>Kunglao</strong
+        ><span class="brand">活动监视器</span><span class="spacer"></span
+        ><small id="connection"></small
+        ><button
+          id="theme"
+          title="切换明暗主题"
+          aria-label="切换明暗主题"
+        ></button>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="toolbar">
+        <div class="picker">
+          <i data-i="folder-open"></i
+          ><select id="sessions" aria-label="选择会话"></select
+          ><i data-i="chevron-down"></i>
+        </div>
+        <span class="spacer"></span
+        ><button id="pause"></button
+        ><button
+          id="export"
+          title="导出会话摘要 JSON"
+          aria-label="导出会话摘要"
+        >
+          <i data-i="download"></i>
+        </button>
+      </div>
+      <nav id="views">
+        <button id="activityView" aria-pressed="true">
+          <i data-i="activity"></i>实时活动</button
+         ><button id="tasksView" aria-pressed="false">任务复盘</button>
+          <button id="agentsView" aria-pressed="false">子代理</button>
+          <button id="usageView" aria-pressed="false">模型用量</button>
+          <button id="historyView" aria-pressed="false">会话历史</button>
+          <button id="skillsView" aria-pressed="false">
+          <i data-i="layers-3"></i>经验与技能
+        </button>
+      </nav>
+      <section id="report" hidden></section>
+      <section id="library" hidden></section>
+      <section class="overview">
+        <div id="summary">
+          <div>
+            <small id="summaryLabel"></small>
+            <h1 id="phase" role="status"></h1>
+            <div id="lastEvent"></div>
+          </div>
+          <button id="issues" hidden></button>
+        </div>
+        <div id="metrics"></div>
+        <div class="chartHeader">
+          <b>执行时间线</b><small id="interval"></small>
+        </div>
+        <div id="chart"></div>
+        <div id="axis"></div>
+      </section>
+      <div class="columns">
+        <section class="feed">
+          <div class="bar">
+            <h2>活动记录</h2>
+            <label
+              ><i data-i="search"></i
+              ><input
+                type="search"
+                placeholder="工具、文件或 #序号"
+                id="search"
+                aria-label="搜索工具、文件或调用序号"
+            /></label>
+          </div>
+          <div class="filters">
+            <div id="tabs"></div>
+            <button id="sort" title="切换排序方式"></button>
+          </div>
+          <div class="row heading">
+            <span>时间</span><span>操作</span><span>状态</span
+            ><span>耗时</span>
+          </div>
+          <div id="list"></div>
+        </section>
+        <aside id="details">
+          <div class="bar">
+            <h2>操作详情</h2>
+            <span class="spacer"></span
+            ><button id="copy" title="复制操作摘要" aria-label="复制操作摘要">
+              <i data-i="copy"></i></button
+            ><button id="close" aria-label="关闭详情">
+              <i data-i="x"></i>
+            </button>
+          </div>
+          <div id="info"></div>
+        </aside>
+      </div>
+      <footer><span>Kunglao · Pi</span><span id="foot"></span></footer>
+    </main>
+  </body>
+</html>

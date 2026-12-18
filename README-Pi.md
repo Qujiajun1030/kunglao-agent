@@ -5,6 +5,24 @@
 > 在线 RL 策略。Python 引擎保留上游主体，部分脚本加入了 Pi 运行时适配。Pi 侧新增
 > hook 桥接扩展与 `.pi/agents/` 代理定义。
 
+## 查看操作记录
+
+“任务复盘”按用户输入分段，默认选中主工具结果最多的一段。接入时已在运行的片段可能缺少开头，跨段回执归入原派发段。保留最近 48 段汇总和最多 300 条活动明细，明细淘汰不影响累计用量。费用只累计 Pi 提供的正数估价，显示覆盖条数。主模型结束、子任务返回和独立判题分别展示，未接入外部判题时始终标记未核验。
+
+在 Pi 会话中输入 `/kunglao-web`，打开 http://127.0.0.1:42732/ 查看此后发生的工具调用。页面默认跟随新接入的会话，可手动选择会话。未接入时显示示例数据。暂停刷新不会暂停 Pi。
+
+首次接入可用 `/kunglao-web history` 主动共享当前分支的已有结果摘要及模型用量。历史按结果时间排列，缺少开始时间的条目不计入耗时统计。切换采集范围前用 `/kunglao-web off` 移除当前共享。服务不保存命令、参数正文、提示词或工具输出。
+
+“子代理”分开展示派发和回执，后台任务在收到可关联的完成通知前显示待回执。工具数、耗时和 Token 仅在插件提供时展示。页面无法逐条显示独立子进程内的操作。“模型用量”按主会话回复汇总，单列子代理上报量。破折号表示无数据。基础技能区按注册命令列出，项目经验技能另行统计。
+
+“经验与技能”按当前目录的 `.pi/skill-staging`、`.pi/skills` 展示最多 100 个技能子目录，按 Pi 注册来源核对加载状态。每 5 秒共享名称、状态与各技能的经验日志条数，不发送正文、命令或证据路径。条数不代表验证通过次数。新晋升或降级的技能需重新加载 Pi 后核对。历史 `.claude` 内容不会自动移动。独立运行 Python 脚本时，Pi 工作区须设置 `KUNGLAO_RUNTIME=pi`。
+
+`/kunglao-web off` 停止共享并移除当前会话。服务仅监听本机，同机其他程序也可以访问。普通退出后，操作摘要仍保留在服务内存中（最多 12 个会话，每个最近 300 条）。项目名、文件名和代理类型可能包含敏感信息。请勿转发端口，分享导出的 JSON 前请先检查内容。
+
+Pi 交互终端在 kunglao 工作区默认显示最近 3 条操作。输入 `/kunglao-trace` 展开到 9 条或收起；其他项目用 `/kunglao-trace on` 开启。`/kunglao-trace off` 停止记录并清空面板。切换会话会重置记录。
+
+时间为本地开始时间。`›` 执行中，`✓` 工具返回成功，`×` 工具出错，`–` 未收到完成事件。面板只显示工具名、文件名或代理类型、耗时和可用的退出码，不保存命令、正文或工具输出。文件名本身可能包含敏感信息。工具成功或本轮结束不代表任务通过检查。
+
 ## 如何判断任务是否通过检查
 
 在 Pi 1.8.0 中，扩展在 `agent_before_settle` 事件里执行检查。请核对本轮工作区的 `.kunglao/stop-gate-result.json` 和时间戳。Pi 进程退出码为 0 也可能伴随 `blocked`。
@@ -51,6 +69,10 @@ Pi 可注册 6 个 `/skill:` 命令。子代理依赖独立的 picc-subagents �
 
 ### 更新与卸载
 
+更新包后，已有工作区需要另行检查。Pi 会话内可使用 `/skill:kunglao-agent-upgrade` 并带上工作区路径和 `--dry-run` 预览。在独立 PowerShell 中调用升级脚本前，请在当前进程设置 `$env:KUNGLAO_RUNTIME='pi'`。工作区沿用 `CLAUDE.md` 保存版本号，请保留该文件。
+
+实际升级会补齐缺失配置，保留已有配置，并按包内版本刷新 5 个同名角色文件。自定义角色请另取文件名。同版本也可修复缺失文件，修复前请先提交或暂存工作区改动。升级完成后重启 Pi，用 `/kunglao-doctor` 核对当前会话。Pi 默认不提供 `skill-create`，缺少该工具时跳过自动创建，已有技能仍可加载。
+
 Git 安装可用 `pi update git:github.com/Qujiajun1030/kunglao-agent` 更新。退出当前会话后重启，再运行诊断。卸载时运行 `pi remove git:github.com/Qujiajun1030/kunglao-agent` 并用 `pi list` 复核。其他独立安装的包需单独管理。
 
 Windows 检出时报 `Filename too long` 时，可在新开的 PowerShell 窗口临时启用 Git 长路径支持。关闭窗口后设置失效。也可在较短的路径检出并按本地副本安装。
@@ -93,10 +115,10 @@ try {
 
 ```bash
 # 1) 初始化工作区（type-aware + 工具链门禁）
-/skill:kunglao-agent:init ~/cases/my-target --type windows
+/skill:kunglao-agent-init ~/cases/my-target --type windows
 
 # 2) 启动收敛分析（写入 claim-register，编排器自动跑循环）
-/skill:kunglao-agent:analysis ~/cases/my-target
+/skill:kunglao-agent-analysis ~/cases/my-target
 ```
 
 首次运行请人工核对角色可用性和本轮停止记录。文档协作测试不覆盖所有业务角色。
@@ -143,8 +165,8 @@ Prereqs: uv (Python 3.10+), the same RE toolchain as upstream (Ghidra/IDA, MCP s
 `ghidra` + `sequential-thinking`; `camoufox-reverse` for web), and a VM channel
 (VMware + vmr-shell) for dynamic lanes.
 
-Workflow: `/skill:kunglao-agent:init <workspace> --type windows` →
-`/skill:kunglao-agent:analysis <workspace>` → leave it running. Deliverables:
+Workflow: `/skill:kunglao-agent-init <workspace> --type windows` →
+`/skill:kunglao-agent-analysis <workspace>` → leave it running. Deliverables:
 `claim-register.yaml`, `facts/`, `evidence/_index.json`.
 
 Differences vs upstream: hooks bridged by `kunglao-hooks.ts`; agents at `.pi/agents/`;

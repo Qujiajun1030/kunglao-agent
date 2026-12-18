@@ -1,5 +1,5 @@
 ---
-name: kunglao-agent:resume
+name: kunglao-agent-resume
 description: >-
   Crash/reboot breakpoint recovery for a kunglao-agent workspace: a
   READ-ONLY brief of where the analysis stood (health, open claims,
@@ -12,7 +12,7 @@ arguments: [workspace]
 argument-hint: <workspace> — no args → guided workspace prompt
 ---
 
-# kunglao-agent:resume — crash/reboot breakpoint recovery
+# kunglao-agent-resume — crash/reboot breakpoint recovery
 
 ## Stale-workspace gate (machine-checkable)
 
@@ -22,10 +22,10 @@ call). If the gate refuses:
 
 - `status="stale"` + `rc=5` → workspace template stamp trails the active
   skill version. **Direct the operator to**
-  `/skill:kunglao-agent:upgrade <workspace>` and stop. The user must explicitly
+  `/skill:kunglao-agent-upgrade <workspace>` and stop. The user must explicitly
   act — there is no auto-fix per user ruling.
 - `status="no-stamp"` + `rc=5` → workspace has no version stamp at all;
-  direct to `/skill:kunglao-agent:init <workspace>` first.
+  direct to `/skill:kunglao-agent-init <workspace>` first.
 
 Only when the gate passes does the resume brief render. The gate is
 machine-checkable and cannot be skipped by the slash command.
@@ -57,7 +57,7 @@ resume <workspace> [--json]`) and covers:
 |---|---|---|
 | 0 | RESUMABLE | state coherent, loop armed (live listener + refs non-empty) — the COMMAND follows through after the safe preconditions (see Handoff contract); the CLI itself only reads |
 | 1 | NEEDS-MANUAL | a manual step first: loop not armed (register a listener: `event_loop.py <ws> register --session <id>`), missing claim-register, or BLOCKED/INVALID decision |
-| 2 | NO-STATE | nothing to resume — initialize with `/skill:kunglao-agent:init` |
+| 2 | NO-STATE | nothing to resume — initialize with `/skill:kunglao-agent-init` |
 
 ## Handoff contract — read-only CLI, follow-through command
 
@@ -66,7 +66,7 @@ Two faces, one contract:
 - **The CLI** (`scripts/kunglao_resume.py`) is READ-ONLY: it registers
   no listener, renews no TTL, dispatches nothing, and writes no file. The
   brief is diagnosis; the CLI never follows through on the decision.
-- **The command** (`/skill:kunglao-agent:resume`) owns the follow-through. On
+- **The command** (`/skill:kunglao-agent-resume`) owns the follow-through. On
   rc 0 it applies the safe preconditions IN ORDER:
   1. activation TTL expired (`.hook_state.json` `expires_at` in the past)
      → run `hook_activation.py <ws> --renew` first, then continue;
@@ -100,14 +100,14 @@ silently run against it. Never guess.
 - Ask for the workspace path (one question; enumerate candidates when
   known).
 - Use the arguments in your invocation when present:
-  `/skill:kunglao-agent:resume <workspace>`.
+  `/skill:kunglao-agent-resume <workspace>`.
 - With the workspace known, run
   `uv run --project <SKILL_DIR> python scripts/kunglao_resume.py <workspace>` (add `--json` for the
   machine-readable brief) and relay the brief, its exit code, and the
   next step. rc 0 → follow the Handoff contract (preconditions first, then
   the decision's next step); rc 1 → surface the manual reasons and the
   re-arm advice BEFORE any other action. rc 2 → point the operator at
-  `/skill:kunglao-agent:init <workspace> [--type ...]`.
+  `/skill:kunglao-agent-init <workspace> [--type ...]`.
 
 ## Boundaries
 

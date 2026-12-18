@@ -56,37 +56,37 @@ loop. The operator must pick a subcommand.
 ```
 kunglao-agent subcommands:
 
-  /skill:kunglao-agent:init      <workspace> [--type windows|linux|android|web|macos] [--lane malware|algorithm|protocol|web|data|app]
+  /skill:kunglao-agent-init      <workspace> [--type windows|linux|android|web|macos] [--lane malware|algorithm|protocol|web|data|app]
                            initialize a workspace (scaffold + CLAUDE.md +
                            sample mount + task_spec intake + hooks)
-                           example: /skill:kunglao-agent:init ~/cases/synth-dropper --type windows
+                           example: /skill:kunglao-agent-init ~/cases/synth-dropper --type windows
 
   Web environments (`--type web`): labs positioning, docker-default channel,
   camoufox-reverse MCP for browser JS reverse engineering. Quick reference:
   references/re-library/web/labs/web-re-quickref.md.
 
-  /skill:kunglao-agent:analysis  <workspace>   (alias: analyze)
+  /skill:kunglao-agent-analysis  <workspace>   (alias: analyze)
                            enter the convergence loop on an initialized
                            workspace
-                           example: /skill:kunglao-agent:analysis ~/cases/synth-dropper
+                           example: /skill:kunglao-agent-analysis ~/cases/synth-dropper
 
-  /skill:kunglao-agent:resume   <workspace>
+  /skill:kunglao-agent-resume   <workspace>
                            crash/reboot recovery: read-only breakpoint brief
                            (health + state + timeline + next step); advises
                            the re-arm chain when the heartbeat is dead
-                           example: /skill:kunglao-agent:resume ~/cases/synth-dropper
+                           example: /skill:kunglao-agent-resume ~/cases/synth-dropper
 
-  /skill:kunglao-agent:upgrade  <workspace> [--dry-run]
+  /skill:kunglao-agent-upgrade  <workspace> [--dry-run]
                            migrate a legacy workspace's framework scaffold
                            forward to the current skill package (hooks,
                            templates, ALWAYS_ARMED hook state, event vocab,
                            .agent/ metadata). User data is never
                            touched (iron rule; RC=4 on byte drift).
-                           example: /skill:kunglao-agent:upgrade ~/cases/synth-dropper
+                           example: /skill:kunglao-agent-upgrade ~/cases/synth-dropper
 
-  /skill:kunglao-agent:help      [no args]
+  /skill:kunglao-agent-help      [no args]
                            print this usage list
-                           example: /skill:kunglao-agent:help
+                           example: /skill:kunglao-agent-help
 
   CLI face (console scripts — `uv sync` in the repo root installs them;
   the router answers `kunglao --help`):
@@ -98,11 +98,11 @@ kunglao-agent subcommands:
                      register | emit | armed | listen
 
 Next steps:
-  uninitialized workspace → /skill:kunglao-agent:init
-  initialized workspace   → /skill:kunglao-agent:analysis
-  crashed / rebooted ws   → /skill:kunglao-agent:resume
-  legacy / behind ws      → /skill:kunglao-agent:upgrade
-  unsure which command    → /skill:kunglao-agent:help
+  uninitialized workspace → /skill:kunglao-agent-init
+  initialized workspace   → /skill:kunglao-agent-analysis
+  crashed / rebooted ws   → /skill:kunglao-agent-resume
+  legacy / behind ws      → /skill:kunglao-agent-upgrade
+  unsure which command    → /skill:kunglao-agent-help
   partial arguments       → the subcommand prints its own guided prompt
                            (see its SKILL.md "No arguments" section)
 ```

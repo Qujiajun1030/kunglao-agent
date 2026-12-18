@@ -75,11 +75,11 @@ export default function doctor(pi: ExtensionAPI) {
       const names = new Set(pi.getCommands().map((c) => c.name));
       const skills = [
         "",
-        ":init",
-        ":analysis",
-        ":help",
-        ":resume",
-        ":upgrade",
+        "-init",
+        "-analysis",
+        "-help",
+        "-resume",
+        "-upgrade",
       ].filter((s) => names.has("skill:kunglao-agent" + s));
       const dirs = [
         join(project, "agents"),

@@ -1,5 +1,5 @@
 ---
-name: kunglao-agent:init
+name: kunglao-agent-init
 description: >-
   Initialize a kunglao-agent analysis workspace. Intakes task_spec.yaml
   FIRST (needs-first: the environment derives from the task), aligns the
@@ -11,7 +11,7 @@ arguments: [workspace]
 argument-hint: <workspace> [--type windows|linux|android|web|macos] [--lane malware|algorithm|protocol|web|data|app] — no args → guided setup
 ---
 
-# kunglao-agent:init — workspace initialization
+# kunglao-agent-init — workspace initialization
 
 Initializes a fresh kunglao-agent analysis workspace. Run this before any
 analysis; a workspace that is not initialized is refused work.
@@ -155,9 +155,9 @@ print the guided prompt below and WAIT — one prompt, enumerated choices,
 never guess, no bare argparse-style error dump.
 
 - State that `<workspace>` is required and show the canonical invocation:
-  `/skill:kunglao-agent:init <workspace> [--type windows|linux|android|web|macos]`.
+  `/skill:kunglao-agent-init <workspace> [--type windows|linux|android|web|macos]`.
 - If the cwd already looks initialized (`claim-register.yaml` present), say
-  so: point to `/skill:kunglao-agent:analysis` for the loop, or note that re-run
+  so: point to `/skill:kunglao-agent-analysis` for the loop, or note that re-run
   init resumes idempotently (never rebuild or overwrite).
 
 ## Missing `--type`
@@ -169,7 +169,7 @@ an unresolved ambiguity is surfaced as a decision_pending item.
 
 ## Examples
 
-- `/skill:kunglao-agent:init ~/cases/synth-dropper --type windows`
-- `/skill:kunglao-agent:init /cases/android-samples/xyz --type android`
-- `/skill:kunglao-agent:init ~/cases/codec-work --lane algorithm --type linux`
+- `/skill:kunglao-agent-init ~/cases/synth-dropper --type windows`
+- `/skill:kunglao-agent-init /cases/android-samples/xyz --type android`
+- `/skill:kunglao-agent-init ~/cases/codec-work --lane algorithm --type linux`
   (no binary sample: the task is a codec/algorithm recovery)

@@ -1,5 +1,5 @@
 ---
-name: kunglao-agent:upgrade
+name: kunglao-agent-upgrade
 description: >-
   Migrate a legacy workspace's framework scaffold forward to the current
   kunglao-agent release. Hooks rewire, template refresh, ALWAYS_ARMED hook
@@ -17,14 +17,32 @@ arguments: [workspace]
 argument-hint: <workspace> [--dry-run] — no args → guided workspace prompt
 ---
 
-# kunglao-agent:upgrade — workspace framework-scaffold migration
+# kunglao-agent-upgrade — workspace framework-scaffold migration
 
 Promotes a legacy workspace forward through the migration registry until its
 stamp matches the current skill package. The seven user-data directories are
 hashed (stamp-line-normalized) before/after; any byte difference aborts and
 keeps the pre-upgrade snapshot on disk for forensics.
 
-## The upgrade transaction (the one documented path)
+## Pi workspace upgrades
+
+Pi loads the installed package directly. Keep `CLAUDE.md` for its version stamp.
+Pi supplies the runtime marker. For a standalone shell, set `KUNGLAO_RUNTIME=pi`
+in the process environment before using the CLI below.
+
+Preview with `--dry-run`. Pi preserves existing MCP files, starts a missing
+`.pi/mcp.json` with an empty server map and leaves `.claude/` alone.
+Use a separate filename for custom roles. An upgrade replaces the five
+package-owned role files when their contents differ.
+
+Older projects also receive the template and metadata refresh. Pi checks the
+version stamp and role files against the package inside the snapshot and
+rollback transaction. A matching version still permits file repair. Commit or
+stash local edits before that repair. Newer workspaces stay unchanged.
+Restart Pi after changes and check `/kunglao-doctor` for live tool availability.
+The file check cannot confirm that optional extensions are active.
+
+## Legacy Claude deployment transaction
 
 Every real run executes seven steps in order; any failure in steps 2-5 rolls
 the workspace back byte-identical to the snapshot:
@@ -64,7 +82,7 @@ skill.
 Print a guided workspace prompt — `cwd` is a candidate only with explicit
 confirm, never guess, never a bare argparse error. The user must point at the
 workspace to migrate. A workspace with no version stamp (`RC_UNKNOWN_ORIGIN=3`)
-must be initialized first with `/skill:kunglao-agent:init`.
+must be initialized first with `/skill:kunglao-agent-init`.
 
 ## Exit-code contract (for skill UX mapping)
 
@@ -74,7 +92,7 @@ must be initialized first with `/skill:kunglao-agent:init`.
 | `3` | workspace has no version stamp | "refused, run init first" |
 | `4` | iron-rule violation — user data drifted | "user-data drift detected, snapshot at `<workspace>/.kunglao-upgrade-pre-snapshot/` kept on disk; restore from snapshot" |
 | `6` | dirty owned-repo — migration needs a clean rollback anchor | "refused: commit or stash first (commands on stderr), then re-run" |
-| `7` | incomplete — a transaction step failed or the finish sequence aborted; the tree was rolled back to the pre-migration snapshot | "warning: fix the cause named on stderr (deploy face, prune, or the selfcheck hook-chain verdict) and re-run /skill:kunglao-agent:upgrade" |
+| `7` | incomplete — a transaction step failed or the finish sequence aborted; the tree was rolled back to the pre-migration snapshot | "warning: fix the cause named on stderr (deploy face, prune, or the selfcheck hook-chain verdict) and re-run /skill:kunglao-agent-upgrade" |
 | `8` | anchors pending — the required intake answers (goal_verbatim / success_criterion / verification_method) are missing from `task_spec.yaml`; the interview rode stdout as pending-decision JSON (flow `kunglao-upgrade`), collect the answers by asking the user directly in your reply (write the pending decision JSON from the script output into your reply as a clear question with enumerated options), write `{decision_id: value}` JSON, and re-run with `--resolve <answers.json>` | "collect the three anchors, re-run with --resolve" |
 
 The upgrade completion report states anchor status explicitly: `anchors:
@@ -99,7 +117,7 @@ uv run --project . kunglao upgrade <workspace> --resolve <answers.json>
                                  # anchor interview re-entry (after exit 8)
 ```
 
-JSON envelope (when `--json` lands in a future commit):
+JSON envelope fields with `--json`:
 
 ```json
 {
@@ -122,7 +140,7 @@ whose framework stamp rides ON data files (comment form) have the stamp
 line normalized away before hashing, so a sanctioned stamp refresh never
 trips the rule.
 
-## Update identity (source head hash)
+## Legacy deployment identity (source head hash)
 
 Currency is keyed on the update IDENTITY, not the version string. The
 executing source tree's git head hash is recorded in the workspace's
@@ -139,7 +157,7 @@ still reports current.
 ## Out of scope
 
 - Touching user data — abort + snapshot instead.
-- Initializing an un-stamped workspace — refuse and direct to `/skill:kunglao-agent:init`.
+- Initializing an un-stamped workspace — refuse and direct to `/skill:kunglao-agent-init`.
 - Downgrading a workspace to an older stamp — `kunglao upgrade` is forward-only; downgrading is not in scope.
 
 ## Related
@@ -158,9 +176,9 @@ and WARN-only (a degraded item never flips the exit code):
 
 | Item | Behavior |
 |------|----------|
-| `agents_refresh` | ws `.pi/agents/*.md` re-copied byte-exact from the executing install when md5s differ (semantics) |
+| `agents_refresh` | Refresh changed package-owned role files in the runtime's project directory |
 | `claudemd_merge` | collect-and-merge: frame rebuilt from the CURRENT template; task_spec constraint block + out-of-frame sections stay byte-exact; unplaceable legacy bodies are skipped untouched |
-| `mcp_refresh` | missing `.mcp.json` -> init-parity scaffold; existing files are never clobbered |
+| `mcp_refresh` | Create missing configuration files and preserve existing files |
 | `env_manifest_refresh` | missing `env-manifest.yaml` ledger backfilled via channel resolution (defaulted-local WARNs); existing ledgers get only the `kunglao_version` bump |
 | `toolchain_manifest` | code-reality face: `runs/.init-report.json skill_version` refreshed; absence reports toward re-init, never fabricates state |
 | `uv_sync` | `uv sync --locked --project <install root>`, timeout-bounded; all failures are WARN faces |
@@ -180,4 +198,4 @@ stderr trail carries the verdict:
 
 `behind=N` means the running scaffold itself is older than upstream:
 update the skill package (`git -C <install>` pull / plugin update) and
-re-run `/skill:kunglao-agent:upgrade` afterwards. Upgrade never self-updates.
+re-run `/skill:kunglao-agent-upgrade` afterwards. Upgrade never self-updates.

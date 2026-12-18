@@ -237,6 +237,7 @@ HOOK_FILES = ("worker_budget.py",)  # DESIGN §7 0.3: PreToolUse + PostToolUse �
 # artifact.
 CORE_AGENTS = ("kunglao-worker.md", "kunglao-redteam.md",
                "kunglao-init-worker.md")
+PI_CORE_AGENTS = CORE_AGENTS + ("kunglao-settler.md", "verdict-scorer.md")
 AGENTS_SRC = _SCRIPT_DIR.parent / "agents"
 SKILLS_SRC = _SCRIPT_DIR.parent / "skills"
 ENV_MANIFEST = "env-manifest.yaml"
@@ -702,7 +703,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--builtin-skills", metavar="A,B", default=None,
                         help="deploy kunglao's BUILT-IN auxiliary skills "
                              "(comma-separated names under skills/) to "
-                             "<ws>/.claude/skills/ — pure opt-in, nothing "
+                             "<ws>/.pi/skills/ (Claude: .claude/skills/) — pure opt-in, nothing "
                              "installed without the flag; NOT for "
                              "globally-installed skills (#25 D2)")
     parser.add_argument("--assume-yes", action="store_true",
@@ -2329,7 +2330,7 @@ def write_claudemd(ws: Path, sample_name: str, sample_sha: str,
         # deploy runs AFTER this render on the init path, so the caller
         # passes the intent (`deployed`), never a present-tense probe.
         "skill_dir": (
-            (ws / ".claude").as_posix() if deployed
+            (ws / ".claude").as_posix() if deployed and not hook_activation._pi_runtime()
             else SKILL_DIR.as_posix()),
         "venv_path": venv_path,
     }
@@ -2429,21 +2430,18 @@ def scaffold_mcp(ws: Path) -> str:
     empty, mcp_manifest carries the per-type list + each item's
     purpose/source/register command template).
 
-    Pi runtime: writes .mcp.json (the Python-side registry every probe
-    reads) AND mirrors it to .pi/mcp.json (Pi's project MCP file —
-    identical mcpServers object; Pi user-level entries with the same name
-    are replaced by this project file).
+    Pi's independent project file starts empty, including on legacy upgrades.
     """
+    if hook_activation._pi_runtime():
+        pi_mcp = ws / '.pi' / 'mcp.json'
+        if not pi_mcp.exists():
+            pi_mcp.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write(pi_mcp, '{"mcpServers": {}}\n')
     target = ws / ".mcp.json"
     if target.exists():
         return "exists"
     text = json.dumps(mcp_probe.build_scaffold_json(), indent=2, ensure_ascii=False)
     atomic_write(target, text + "\n")
-    if os.environ.get("PI_CODING_AGENT") or os.environ.get("PI_CODING_AGENT_DIR") \
-            or os.environ.get("KUNGLAO_RUNTIME") == "pi":
-        pi_mcp = ws / ".pi" / "mcp.json"
-        if not pi_mcp.exists():
-            atomic_write(pi_mcp, text + "\n")
     return "created"
 
 
@@ -2634,12 +2632,13 @@ def _deploy_agents(ws: Path) -> list[dict]:
     component entries. Copy failures raise (OSError) — the caller maps to
     RC_ERROR (fail fast, never a half-deployed agents dir).
 
-    Pi runtime: the SAME five core agents deploy to <ws>/.pi/agents/ from
+    Pi runtime: five package roles deploy to <ws>/.pi/agents/ from
     the package-root .pi/agents/ (picc-subagents format) — the Claude Code
     .claude/agents copy stays unwritten (no legacy surface to serve).
     """
     comps: list[dict] = []
-    if hook_activation._pi_runtime():
+    pi = hook_activation._pi_runtime()
+    if pi:
         src_root = Path(__file__).resolve().parent.parent / ".pi" / "agents"
         dst_dir = ws / ".pi" / "agents"
         rel_prefix = ".pi/agents"
@@ -2648,17 +2647,22 @@ def _deploy_agents(ws: Path) -> list[dict]:
         dst_dir = ws / ".claude" / "agents"
         rel_prefix = ".claude/agents"
     dst_dir.mkdir(parents=True, exist_ok=True)
-    for name in CORE_AGENTS:
+    names = PI_CORE_AGENTS if pi else CORE_AGENTS
+    for name in names:
         src = src_root / name
         if not src.is_file():
             raise RuntimeError(
                 f"#478 L2: core agent source missing: {src} "
-                f"(repo layout defect — agents/ must carry {CORE_AGENTS})")
+                f"(repo layout defect — agents/ must carry {names})")
         dst = dst_dir / name
         digest = hashlib.sha256(src.read_bytes()).hexdigest()
         status = "unchanged"
         if not dst.exists() or hashlib.sha256(dst.read_bytes()).hexdigest() != digest:
-            atomic_write(dst, src.read_text(encoding="utf-8"))
+            if pi:
+                from _common import atomic_write_bytes
+                atomic_write_bytes(dst, src.read_bytes())
+            else:
+                atomic_write(dst, src.read_text(encoding="utf-8"))
             status = "deployed"
         comps.append({
             "name": f"agent:{name.removesuffix('.md')}",
@@ -2672,7 +2676,7 @@ def _deploy_agents(ws: Path) -> list[dict]:
 def _deploy_skills(ws: Path, skills: list[str] | None) -> dict:
     """#478 L4: pure opt-in skill deployment (`--builtin-skills a,b`).
 
-    Copies <repo>/skills/<name>/ -> <ws>/.claude/skills/<name>/ recursively.
+    Copy builtins to the current runtime's project skill directory.
     No flag -> nothing installed. Unknown name -> ValueError (caller maps
     to RC_ERROR with the valid-names list — fail fast on typo'd flags).
     #25 D2: renamed to the builtin spelling — the bare skills name read as
@@ -2681,9 +2685,11 @@ def _deploy_skills(ws: Path, skills: list[str] | None) -> dict:
     ruling 2026-09-01).
     Returns the manifest component entry.
     """
-    dst_root = ws / ".claude" / "skills"
+    pi = hook_activation._pi_runtime()
+    rel = '.pi/skills/' if pi else '.claude/skills/'
+    dst_root = ws / rel
     if not skills:
-        return {"name": "skills", "path": ".claude/skills/",
+        return {"name": "skills", "path": rel,
                 "status": "none", "detail": "opt-in (--builtin-skills a,b)"}
     valid = sorted(d.name for d in SKILLS_SRC.iterdir() if d.is_dir())
     unknown = [s for s in skills if s not in valid]
@@ -2704,13 +2710,17 @@ def _deploy_skills(ws: Path, skills: list[str] | None) -> dict:
             f"manifest (issue #1002); the opt-in flag only copies the "
             f"per-command skills ("
             f"{', '.join(s for s in valid if s != framework_name)})")
-    for name in skills:
+    if pi:
+        for name in skills:
+            if (dst_root / name).exists():
+                raise ValueError(f"Existing skill preserved: {rel}{name}")
+    for name in dict.fromkeys(skills):
         src = SKILLS_SRC / name
         dst = dst_root / name
-        if dst.exists():
+        if not pi and dst.exists():
             shutil.rmtree(dst)
         shutil.copytree(src, dst)
-    return {"name": "skills", "path": ".claude/skills/",
+    return {"name": "skills", "path": rel,
             "status": f"deployed({','.join(skills)})"}
 
 

@@ -222,7 +222,7 @@ From a sample on disk to a verdict:
 ### 2. Init a workspace
 
 ```
-/skill:kunglao-agent:init ~/cases/synth-dropper --type windows
+/skill:kunglao-agent-init ~/cases/synth-dropper --type windows
 ```
 
 `kunglao-init` scaffolds the workspace, probes the toolchain for your
@@ -232,7 +232,7 @@ missing.
 ### 3. State the task and start
 
 ```
-/skill:kunglao-agent:analysis ~/cases/synth-dropper
+/skill:kunglao-agent-analysis ~/cases/synth-dropper
 > Goal: confirm this dropper's persistence mechanism and network endpoints;
 >   every conclusion must be reproducible from raw evidence.
 > Verification: key findings count only if an independent verifier re-derives
@@ -244,7 +244,7 @@ Write the brief so an independent reviewer could judge the result: analysis
 goal, verification logic, constraints. Everything is recorded in
 `task_spec.yaml`; from there the loop drives itself — walk away, dead
 workers are replaced and their questions re-queued, and
-`/skill:kunglao-agent:resume` rebuilds the picture after any interruption.
+`/skill:kunglao-agent-resume` rebuilds the picture after any interruption.
 
 ### 4. Read the deliverable
 
@@ -259,11 +259,11 @@ runs/                 # session audit trail
 
 | Command | Use when | What it does |
 |---|---|---|
-| `/skill:kunglao-agent:init <workspace> [--type windows\|linux\|android\|web\|macos] [--lane malware\|algorithm\|protocol\|web\|data\|app]` | starting an engagement, first | scaffolds the workspace, probes the toolchain, writes `CLAUDE.md` and `.mcp.json` (`--no-mcp` skips); HARD-rejects with fix guidance when a required tool is missing |
-| `/skill:kunglao-agent:analysis <workspace>` (alias `analyze`) | after init — state the task and start | collects goal / verification logic / constraints once, then runs the convergence loop |
-| `/skill:kunglao-agent:resume <workspace>` | after a crash, reboot, or any "where was I?" | read-only breakpoint brief (health, open claims, in-flight workers) plus the next action; the command renews an expired TTL first, then executes it |
-| `/skill:kunglao-agent:upgrade <workspace> [--dry-run]` | after a plugin update | migrates the workspace scaffold; user data never touched — byte drift refuses |
-| `/skill:kunglao-agent:help` | anything else | prints the usage list |
+| `/skill:kunglao-agent-init <workspace> [--type windows\|linux\|android\|web\|macos] [--lane malware\|algorithm\|protocol\|web\|data\|app]` | starting an engagement, first | scaffolds the workspace, probes the toolchain, writes `CLAUDE.md` and `.mcp.json` (`--no-mcp` skips); HARD-rejects with fix guidance when a required tool is missing |
+| `/skill:kunglao-agent-analysis <workspace>` (alias `analyze`) | after init — state the task and start | collects goal / verification logic / constraints once, then runs the convergence loop |
+| `/skill:kunglao-agent-resume <workspace>` | after a crash, reboot, or any "where was I?" | read-only breakpoint brief (health, open claims, in-flight workers) plus the next action; the command renews an expired TTL first, then executes it |
+| `/skill:kunglao-agent-upgrade <workspace> [--dry-run]` | after a plugin update | migrates the workspace scaffold; user data never touched — byte drift refuses |
+| `/skill:kunglao-agent-help` | anything else | prints the usage list |
 
 `uv sync` registers the router as the `kunglao` console script —
 `kunglao --help` lists all subcommands (`decide`, `verify`,
@@ -280,14 +280,14 @@ A synthetic example (representative, not a real measured engagement): a
 small Windows dropper lands in `~/cases/synth-dropper`:
 
 ```bash
-/skill:kunglao-agent:init ~/cases/synth-dropper --type windows   # probes Ghidra, VM reachability
-/skill:kunglao-agent:analysis ~/cases/synth-dropper
+/skill:kunglao-agent-init ~/cases/synth-dropper --type windows   # probes Ghidra, VM reachability
+/skill:kunglao-agent-analysis ~/cases/synth-dropper
 > "What does this binary do, and where does it phone home?"
 ```
 
 From there the loop runs itself — the route adapts to what the sample
 turns out to be. You can walk away; dead workers are replaced and their
-questions re-queued, and `/skill:kunglao-agent:resume` rebuilds the picture
+questions re-queued, and `/skill:kunglao-agent-resume` rebuilds the picture
 from on-disk state after any interruption.
 
 ---
@@ -572,7 +572,7 @@ this repository carries the Pi-native migration:
 | MCP | `<ws>/.mcp.json` | `<ws>/.mcp.json` **and** mirrored `<ws/.pi/mcp.json` (init writes both; Pi trusts the project file natively) |
 | Interviews | `AskUserQuestion` | direct questions in the orchestrator's reply |
 | Status line | `statusLine` settings entry | Pi-native rendering + skill readout flows |
-| Skills | `/skill:kunglao-agent:init` … | `/skill:kunglao-agent:init` … |
+| Skills | `/kunglao-agent:init` … | `/skill:kunglao-agent-init` … |
 
 **Python engine unchanged.** `scripts/`, `hooks/`, `templates/`, `references/`,
 `schemas/` are preserved byte-for-byte; the runtime adaptation is three
@@ -584,8 +584,8 @@ Quick start on Pi:
 ```bash
 pi install git:github.com/Qujiajun1030/kunglao-agent   # or: pi install ./kunglao-agent-pi
 pi                                                    # cd into a kunglao workspace or any dir
-/skill:kunglao-agent:init ~/cases/synth-dropper --type windows
-/skill:kunglao-agent:analysis ~/cases/synth-dropper
+/skill:kunglao-agent-init ~/cases/synth-dropper --type windows
+/skill:kunglao-agent-analysis ~/cases/synth-dropper
 ```
 
 (`picc-subagents` is required for the `Agent` dispatch tool:
@@ -655,7 +655,7 @@ lead, anti-hints, budget); `runs/posterior-store.jsonl` for the raw
 posterior rows; `runs/q-cell-log.jsonl` for per-arm observations.
 
 **How do I resume after a crash?**
-`/skill:kunglao-agent:resume <workspace>` (or `kunglao resume <workspace>`): a
+`/skill:kunglao-agent-resume <workspace>` (or `kunglao resume <workspace>`): a
 read-only breakpoint brief — health, open claims, in-flight workers, crash
 timeline — plus the next action; the command renews an expired TTL first,
 then executes that action. All state is on disk; no session context
@@ -669,7 +669,7 @@ require `ghidra` + `sequential-thinking`; web additionally requires
 `uv run python scripts/mcp_probe.py <ws> --type <type>`.
 
 **My workspace predates a plugin update.**
-`/skill:kunglao-agent:upgrade <workspace>` migrates the scaffold (hooks,
+`/skill:kunglao-agent-upgrade <workspace>` migrates the scaffold (hooks,
 templates, event vocab) forward; user data is never touched and byte
 drift refuses with RC=4. A version mismatch refuses analysis until
 upgraded.

@@ -1,6 +1,6 @@
 // Run with Node and the Pi CLI JS entry point. No API key or model required.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, cpSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,7 +14,7 @@ const root = mkdtempSync(
 const profile = join(root, "profile");
 const project = join(root, "project");
 const local = join(project, ".pi");
-mkdirSync(local, { recursive: true });
+mkdirSync(project);
 mkdirSync(profile);
 console.log(root);
 const env = { ...process.env, PI_CODING_AGENT_DIR: profile };
@@ -38,7 +38,7 @@ function registered() {
   const names = JSON.parse(r.stdout.trim()).data.commands.map((c) => c.name);
   return names
     .filter(
-      (n) => n === "kunglao-doctor" || n.startsWith("skill:kunglao-agent"),
+      (n) => ['kunglao-doctor','kunglao-trace','kunglao-web'].includes(n) || n.startsWith("skill:kunglao-agent"),
     )
     .sort();
 }
@@ -47,12 +47,30 @@ function doctor(extra = []) {
     .stderr;
 }
 const config = join(local, "mcp.json");
+const expectedSkills = ["kunglao-agent", "kunglao-agent-analysis", "kunglao-agent-help",
+  "kunglao-agent-init", "kunglao-agent-resume", "kunglao-agent-upgrade"];
 assert.deepEqual(registered(), []);
 pi(["install", repo]);
 const commands = registered();
-assert.equal(commands.length, 7);
+assert.deepEqual(commands.filter(name => name.startsWith("skill:")),
+  expectedSkills.map(name => `skill:${name}`));
+assert.equal(commands.length, 9);
+assert(commands.includes('kunglao-web'));
+assert(commands.includes('kunglao-trace'));
 assert.match(doctor(), /Skills 6\/6[\s\S]*Agent missing[\s\S]*role files 0\/5/);
-cpSync(join(repo, ".pi", "agents"), join(local, "agents"), { recursive: true });
+const deployment = spawnSync('uv', ['run','--frozen','python','-c',
+  `import sys
+from pathlib import Path
+sys.path.insert(0, 'scripts')
+import kunglao_upgrade as up
+init = up._init_mod()
+ws = Path(sys.argv[1])
+init.scaffold_mcp(ws)
+init._deploy_agents(ws)
+assert 'noop' in up._item_agents_refresh(ws, False)
+assert 'noop' in up._item_mcp_refresh(ws, False)`,project],
+  {cwd:repo,env,encoding:'utf8',timeout:60000});
+assert.equal(deployment.status,0,deployment.error?.message || deployment.stderr);
 assert.match(doctor(), /role files 5\/5/);
 if (process.argv[3])
   assert.match(doctor(["-e", resolve(process.argv[3])]), /Agent active/);
