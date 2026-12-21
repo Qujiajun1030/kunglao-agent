@@ -111,11 +111,16 @@ function library() {
     )
     .join("");
   const base = current.builtins;
-  $("library").innerHTML =
+  const markup =
     `<h2>空佬基础技能</h2><p class="note">${Array.isArray(base) ? `已注册 ${base.length} 个命令` : '此会话未上报基础技能，请在 Pi 使用 /kunglao-doctor 查看。'}</p>
     <div class="chips">${Array.isArray(base)?base.map(n=>`<code>/skill:${esc(n)}</code>`).join(''):''}</div>
     <h2>项目经验技能</h2><p class="note">候选技能仍在暂存目录。经验记录统计日志条数，验证结果请在 Pi 中核对。</p>` +
-    `${data?.partial ? '<small class="gold">部分记录不可读或已截断</small>' : ""}<table><thead><tr><th>项目技能</th><th>目录</th><th>会话状态</th><th>经验记录</th></tr></thead><tbody>${rows}</tbody></table>${rows ? "" : `<div class="empty">${data ? "当前项目暂无技能" : "无技能快照"}</div>`}`;
+    `${data?.partial ? '<small class="gold">部分记录不可读或已截断</small>' : ""}<table><thead><tr><th>项目技能</th><th>目录</th><th>会话状态</th><th>经验记录</th></tr></thead><tbody>${rows}</tbody></table>${rows ? "" : blank('layers-3',data ? '暂无项目技能':'尚未收到技能快照',data?'项目技能与基础命令分开统计。':'当前会话未上报技能信息，无法判断加载状态。')}`;
+  if($('library').dataset.markup!==markup){
+    $('library').dataset.markup=markup;
+    $('library').innerHTML=markup;
+  }
+  filterPage();
 }
 let view = 'activityView';
 const number = n => Number.isSafeInteger(n) ? n.toLocaleString('zh-CN') : '—';
@@ -126,12 +131,12 @@ let taskChoice;
 const fee = t => t.priced ? `Pi 估算 $${Number(t.cost).toFixed(4)}（${number(t.priced)}/${number(t.replies)} 条有正数报价）` : '费用未知 · Pi 未提供可核实的价格';
 function taskReport(s,cards) {
   const tasks=Array.isArray(s.tasks)?s.tasks:[];
-  if(!tasks.length) return '<h2>任务复盘</h2><p class="note">当前会话没有任务统计。加载新版扩展后，输入 /kunglao-web history 可补录当前分支。</p>';
+  if(!tasks.length) return blank('panels-top-left','还没有任务分段',s.id==='demo'?'示例会话仅包含活动明细。切换到已共享的 Pi 会话查看统计。':'新版扩展可在开始共享时通过 <code>/kunglao-web history</code> 补录当前分支。');
   const chosen=tasks.find(t=>taskChoice===`${s.id}:${t.id}`) ?? tasks.reduce((a,b)=>a.tools>=b.tools?a:b);
   const t=chosen;
   const when=ts=>new Date(ts).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
   const finish=new Map([['stop','正常结束'],['error','模型报错'],['length','达到长度限制'],['aborted','已取消'],['toolUse','已请求工具'],['waiting','等待回复']]).get(t.finish) || '未知';
-  const list=tasks.map(a=>`<button data-task="${Number(a.id)}" aria-pressed="${a===t}"><b>任务 #${number(a.id)}</b><small>${when(a.start)} · ${number(a.tools)} 次调用</small></button>`).join('');
+  const list=tasks.map(a=>`<button data-task="${Number(a.id)}" aria-pressed="${a===t}"><b>任务 #${number(a.id)}</b>${a.failures?`<span class="error">${number(a.failures)} 次报错</span>`:''}<small>${when(a.start)} · ${number(a.tools)} 次调用</small></button>`).join('');
   const check=(k,v)=>`<div class="evidence"><span>${k}</span><b>${v}</b></div>`;
   const visible=s.rows.filter(r=>r.task===t.id).length;
   return `<h2>任务复盘 · ${esc(s.project)}</h2><p class="note">按用户输入分段，默认选中主工具调用最多的一段。保留最近 48 段，迟到的回执归入原任务。</p>
@@ -141,14 +146,127 @@ function taskReport(s,cards) {
   <h2>完成情况</h2>${check('主模型最后一次回复',finish)}${check('子任务完成',`${number(t.completed)} / ${number(t.dispatch)} · 失败或中断 ${number(t.failed)}`)}${check('后台回执',`${number(t.receipts)} / ${number(t.background)}`)}${check('业务验收','<span class="gold">未核验 · 无独立判题数据</span>')}
   <h2>用量明细</h2>${check('主模型输入 / 输出',t.measured?`${number(t.input)} / ${number(t.output)} Token`:'未上报')}${check('缓存读取 / 写入',t.measured?`${number(t.cacheRead)} / ${number(t.cacheWrite)} Token`:'未上报')}${check('子代理 Token',`${t.reported?number(t.childTokens):'—'} · ${number(t.reported)}/${number(t.dispatch)} 次上报`)}
   <p class="note">${fee(t)}。缓存和子代理用量分列。主会话统计覆盖 ${number(t.measured)} / ${number(t.replies)} 条回复。</p>
-  <small>保留的活动明细 ${number(visible)} 条 · 会话累计 ${number(s.usage?.tools)} 条主工具结果</small></div></div>`;
+  <small>${s.archived?'仅保存汇总，不含活动明细':`保留的活动明细 ${number(visible)} 条`} · 会话累计 ${number(s.usage?.tools)} 条主工具结果</small></div></div>`;
+}
+const archiveKey='konglao.summaries.v1';
+let archiveId='', archiveNote='', issueFilter='all';
+const issuesOf = rows => rows.flatMap(r=>{
+  const type=r.issue==='timeout'?'超时':r.state==='cancelled'?'中断':
+    ['aborted','stopped','failed','error'].includes(r.agent)?'子任务异常':
+    r.state==='error'?'工具失败':Number.isInteger(r.code)&&r.code!==0?'非零退出码':'';
+  return type?[{r,type}]:[];
+});
+function dashboard(rows,example,stale) {
+  const u=current.usage, problems=issuesOf(rows);
+  $('alertCount').textContent=problems.length||'';
+  const link=(id,k,v,n,color='')=>`<button data-view="${id}"><small>${k} ↗</small><b class="${color}">${esc(v)}</b><small>${esc(n)}</small></button>`;
+  const mode=example?'示例数据':paused?'暂停刷新':!online?'服务断开':current.closed?'已结束':stale?'心跳中断':'正在同步';
+  const coverage=current.history?'含历史补录':'接入后记录';
+  const active=rows.filter(r=>r.tool==='Agent');
+  const startTime=example?start:current.start;
+  const span=Math.max(0,(example?start+50000:current.seen)-startTime);
+  const html=link('historyView',mode,duration(span),`接入跨度 · ${clock(startTime)} 起`,'running')+
+    link('tasksView',u?.tools!=null?'累计工具结果':'现有明细',number(u?.tools??rows.length),`${coverage} · ${rows.length} 条明细`)+
+    link('agentsView','子代理派发',number(u?.dispatch??active.length),u?.background!=null?`后台回执 ${u.receipts} / ${u.background}`:'仅统计现有调度记录','purple')+
+    link('usageView','主模型输入 + 输出',u?.measured?number(u.input+u.output):'—',u?.measured?`缓存读取 ${number(u.cacheRead)}`:'尚无用量数据')+
+    link('alertsView','明细异常',problems.length,u?.errors!=null?`主模型报错 ${number(u.errors)} 次`:'模型错误数未上报',problems.length?'error':'ok');
+  if($('dashboard').dataset.html!==html){$('dashboard').dataset.html=html;$('dashboard').innerHTML=html;}
+}
+$('dashboard').onclick=e=>{const b=e.target.closest('[data-view]');if(b)showView(b.dataset.view)};
+function alerts(rows){
+  const all=issuesOf(rows), types=['all','工具失败','非零退出码','超时','中断','子任务异常'];
+  const items=all.filter(x=>issueFilter==='all'||x.type===issueFilter);
+  const tabs=types.map(t=>`<button aria-pressed="${t===issueFilter}" data-issue="${t}">${t==='all'?'全部':t} ${t==='all'?all.length:all.filter(x=>x.type===t).length}</button>`).join('');
+  return `<h2>异常中心 · ${esc(current.project)}</h2><p class="note">下方只统计保留的 ${rows.length} 条明细，每次调用只归一类。非零退出码不一定是执行失败。点击记录查看详情。</p>
+    <p class="coverage">累计主工具失败 ${number(current.usage?.failures)} · 主模型报错 ${number(current.usage?.errors)} · 子任务失败或中断 ${number(current.usage?.failed)}。横线表示未上报。</p>
+    <div class="issue-tabs">${tabs}</div>`+items.map(({r,type})=>`<button class="record" data-call="${r.id}"><div><b>${esc(operation(r))}</b><small>#${r.id} · ${clock(r.start)}${r.task?' · 任务 #'+number(r.task):''}</small></div><div><span class="${type==='非零退出码'||type==='中断'?'gold':'error'}">${type}</span><small>${Number.isInteger(r.code)?'退出码 '+r.code:'未提供退出码'} · ${r.historical?'历史结果':duration(elapsed(r))}</small></div></button>`).join('')+(items.length?'':'<p class="empty">现有明细中没有匹配记录</p>');
+}
+function archives(){
+  const data=JSON.parse(localStorage.getItem(archiveKey)||'[]');
+  if(!Array.isArray(data))throw Error('format');
+  return data;
+}
+function compactTotals(t){
+  const out={};
+  for(const k of 'id start last tools failures replies measured errors input output cacheRead cacheWrite priced cost dispatch completed failed background receipts childTools childTokens reported'.split(' '))
+    if(Number.isFinite(t?.[k])&&t[k]>=0)out[k]=t[k];
+  if(['stop','length','error','aborted','toolUse','waiting'].includes(t?.finish))out.finish=t.finish;
+  return out;
+}
+function archiveAction(action,id){
+  archiveNote='';
+  try{
+    const list=archives();
+    if(action==='save'){
+      if(current.id==='demo'||list.length>=20)return;
+      const saved={id:crypto.randomUUID(),at:Date.now(),start:current.start,seen:current.seen,history:!!current.history,
+        usage:compactTotals(current.usage),tasks:(current.tasks||[]).slice(0,48).map(compactTotals),
+        count:current.rows.length,issues:issuesOf(current.rows).length,failures:current.rows.filter(r=>r.state==='error').length};
+      localStorage.setItem(archiveKey,JSON.stringify([saved,...list]));
+      archiveNote='已保存到此浏览器';
+    }else if(action==='delete'){
+      if(!confirm('仅删除这份本地统计快照？无法撤销。'))return;
+      localStorage.setItem(archiveKey,JSON.stringify(list.filter(a=>a.id!==id)));
+      archiveId='';archiveNote='已删除快照';
+    }else archiveId=id||'';
+  }catch{archiveNote='无法保存或读取归档，请检查浏览器的站点存储设置。'}
+  report();
+}
+function archiveReport(cards){
+  let list;
+  try{list=archives()}catch{return '<p class="gold">本地存储不可用或归档格式异常，未覆盖已有数据。</p>'}
+  const a=list.find(x=>x.id===archiveId);
+  if(a) return `<button class="archive-action" data-archive="back">← 所有快照</button><p class="note">快照 · ${new Date(a.at).toLocaleString('zh-CN')} · 不随实时会话更新</p>`+
+    cards([['累计主工具结果',number(a.usage.tools)],['保存时明细',number(a.count)],['明细异常',number(a.issues)],['工具失败（明细）',number(a.failures)]])+ (a.tasks.length?taskReport({...a,project:'本地快照',archived:true,rows:[]},cards):'<p class="note">采集端未提供任务分段，已保存现有计数。</p>');
+  return `<h2>本地归档 · ${list.length} / 20</h2><p class="note">仅手动保存当前统计和任务分段。不保存项目名、文件名、命令、对话或工具明细。快照仅在当前浏览器、当前地址可见，清除站点数据会移除归档。</p>
+    <button class="archive-action" data-archive="save" ${current.id==='demo'||list.length>=20?'disabled':''}>${current.id==='demo'?'请选择真实会话':list.length>=20?'已满，请先删除旧快照':'保存当前统计'}</button> <span role="status">${archiveNote}</span>`+
+    (list.length?'':blank('inbox','尚未保存快照','快照保存在此浏览器中，不会自动保存。'))+
+    list.map(x=>`<div class="archive-row"><button class="record" data-archive="open" data-key="${esc(x.id)}"><div><b>${new Date(x.at).toLocaleString('zh-CN')}</b><small>${x.history?'含历史补录':'接入后记录'} · ${x.tasks.length} 段任务 · ${number(x.count)} 条明细 · ${number(x.issues)} 条异常</small></div></button><button class="error" data-archive="delete" data-key="${esc(x.id)}">删除</button></div>`).join('');
+}
+function blank(icon,title,hint){
+  return `<div class="blank">${svg(icon)}<b>${title}</b><span>${hint}</span></div>`;
+}
+const searchable={
+  agentsView:['#report .record','搜索角色、状态或 #序号'],
+  alertsView:['#report .record','搜索异常、时间或 #序号'],
+  skillsView:['#library tbody tr, #library .chips code','搜索命令或项目技能'],
+  historyView:['#report .record','搜索项目、日期或状态'],
+  archiveView:['#report .archive-row','搜索快照日期或时间']
+};
+function filterPage(){
+  const rule=searchable[view];
+  const items=rule?document.querySelectorAll(rule[0]):[];
+  $('findBar').hidden=!items.length;
+  $('noMatch').hidden=true;
+  if(!items.length)return;
+  $('findText').placeholder=rule[1];
+  const q=$('findText').value.trim().toLowerCase();
+  let count=0;
+  for(const item of items){
+    item.hidden=!!q&&!item.textContent.toLowerCase().includes(q);
+    if(!item.hidden)count++;
+  }
+  $('findCount').textContent=`${count} / ${items.length}`;
+  $('resetFind').disabled=!$('findText').value;
+  $('noMatch').hidden=count>0;
+}
+$('findText').oninput=filterPage;
+$('resetFind').onclick=()=>{$('findText').value='';filterPage();$('findText').focus()};
+function meterGroup(title,entries){
+  const peak=Math.max(1,...entries.map(([,n])=>Number.isSafeInteger(n)?n:0));
+  return `<section class="meter-group"><h3>${title}<small>Token</small></h3>`+entries.map(([k,n])=>{
+    const width=Number.isSafeInteger(n)&&n>0?100*n/peak:0;
+    return `<div class="meter-row"><span>${k}</span><b>${number(n)}</b><div><i style="width:${width}%"></i></div></div>`;
+  }).join('')+'</section>';
 }
 function report() {
   const rows = current.rows;
   const agents = rows.filter(r=>r.tool==='Agent');
   const cards = pairs => `<div class="facts">${pairs.map(([name,value])=>`<div><small>${name}</small><b>${esc(value)}</b></div>`).join('')}</div>`;
   let html='';
-  if(view==='tasksView') html=taskReport(current,cards);
+  if(view==='alertsView') html=alerts(rows);
+  else if(view==='archiveView') html=archiveReport(cards);
+  else if(view==='tasksView') html=taskReport(current,cards);
   else if(view==='agentsView') {
     const failures=agents.filter(r=>r.state==='error'||['failed','error'].includes(r.agent));
     html=`<h2>主会话 · ${esc(current.project)}</h2><p class="note">按派发时间倒序排列。后台派发后，收到独立回执才更新子任务结果。横线表示插件未提供数据。</p>`+
@@ -158,14 +276,14 @@ function report() {
     const u=current.usage;
     html='<h2>主会话用量</h2><p class="note">按 Pi 返回的模型消息统计。缓存单独列出，子代理用量不计入主会话。</p>';
     if(u){
-      const parts=[['输入',u.input],['输出',u.output],['缓存读取',u.cacheRead],['缓存写入',u.cacheWrite]];
-      const peak=Math.max(1,...parts.map(([,n])=>n));
       html+=cards([['模型回复',number(u.replies)],['含用量的回复',number(u.measured)],['模型报错',number(u.errors)],['输入 + 输出 Token',u.measured?number(u.input+u.output):'—']]);
-      html+=`<p class="note">${fee(u)}。金额仅供参考，实际扣费以服务商账单为准。</p>`;
-      if(u.measured) html+=parts.map(([k,n])=>`<div class="comparison"><span>${k}</span><strong>${number(n)}</strong><div><i style="background:var(--live);width:${100*n/peak}%"></i></div></div>`).join('');
-    }else html+='<p class="note gold">该会话没有上报模型用量。新版扩展加载后可使用 /kunglao-web history 补录当前分支。</p>';
+      if(u.measured)html+=`<div class="meters">${meterGroup('模型输入与输出',[['输入',u.input],['输出',u.output]])}${meterGroup('缓存读写',[['读取',u.cacheRead],['写入',u.cacheWrite]])}</div><p class="note">两组分别按组内最大值绘制，条长仅用于组内比较。</p>`;
+      else html+=blank('chart-no-axes-column','尚无可计量的回复','未上报用量不代表没有消耗。');
+      html+=`<div class="price-note">${svg('file-text')}<span>${fee(u)}。实际扣费以服务商账单为准。</span></div>`;
+    }else html+=blank('chart-no-axes-column','没有主模型用量数据','当前仅能显示已上报的子代理数据。');
     const measured=agents.filter(r=>Number.isSafeInteger(r.totalTokens));
-    html+=`<h2>子代理已上报用量</h2><p class="note">${measured.length} / ${agents.length} 次调度提供了 Token 数，未上报的任务不参与统计。</p>`+measured.map(r=>`<button class="record" data-call="${r.id}"><b>#${r.id} · ${esc(r.target)}</b><span>${number(r.totalTokens)} Token</span></button>`).join('');
+    const amount=measured.reduce((sum,r)=>sum+r.totalTokens,0);
+    html+=`<h2>子代理用量</h2><p class="note">${u?.reported?`累计上报 ${number(u.childTokens)} Token（${number(u.reported)} / ${number(u.dispatch)} 次调度）。`:''}现有明细中 ${measured.length} / ${agents.length} 次提供了 Token 数${measured.length?'，合计 '+number(amount)+' Token':''}。</p>`+measured.map(r=>`<button class="record" data-call="${r.id}"><b>#${r.id} · ${esc(r.target||'未提供角色名')}</b><span>${number(r.totalTokens)} Token</span></button>`).join('');
   } else if(view==='historyView') {
     html='<h2>最近共享的会话</h2><p class="note">点击查看活动。服务只在内存中保留最近 12 个会话，每个最多 300 条工具记录。服务重启后清空。</p>'+sessions.map(s=>`<button class="record" data-session="${esc(s.id)}"><div><b>${esc(s.project)}</b><small>接入于 ${esc(new Date(s.start).toLocaleString('zh-CN',{hour12:false}))} · ${s.history?'含历史':'实时记录'}</small></div><div><span class="${sessionState(s)==='在线'?'ok':'cancelled'}">${sessionState(s)}</span><small>${s.rows.length} 条 · ${s.rows.filter(r=>r.state==='error').length} 次失败</small></div></button>`).join('')+`<p class="note">补录历史时，在尚未共享的 Pi 会话输入 <code>/kunglao-web history</code>。只读取当前分支的工具结果和用量，历史记录按结果时间显示。</p>`;
   }
@@ -174,10 +292,54 @@ function report() {
     $('report').dataset.rendered=html;
     $('report').innerHTML=html;
     const list=$('report').querySelector('.tasklist');
-    if(list) list.scrollTop=top??0;
+    if(list){
+      const active=list.querySelector('[aria-pressed=true]');
+      list.scrollTop=top??0;
+      if(top==null&&active) list.scrollTop=active.getBoundingClientRect().top-list.getBoundingClientRect().top-list.clientHeight/3;
+    }
   }
+  filterPage();
 }
+const narrow = matchMedia('(max-width: 960px)');
+function navigation(open) {
+  const drawer=narrow.matches && open;
+  document.body.classList.toggle('drawer',drawer);
+  document.body.classList.toggle('compact',!narrow.matches && !open);
+  $('shade').hidden=!drawer;
+  $('menu').setAttribute('aria-expanded',String(open));
+  for(const el of document.querySelectorAll('header,main')) el.inert=drawer;
+  if(drawer) $('views').querySelector('[aria-pressed="true"]').focus();
+}
+function closeDrawer(){
+  if(!document.body.classList.contains('drawer'))return;
+  navigation(false);
+  $('menu').focus();
+}
+let expanded=true;
+try{expanded=localStorage.getItem('konglao.sidebar')!=='compact'}catch{}
+const layout=()=>navigation(!narrow.matches&&expanded);
+narrow.addEventListener('change',layout);
+layout();
+$('menu').onclick=()=>{
+  if(narrow.matches){navigation(true);return;}
+  expanded=!expanded;
+  try{localStorage.setItem('konglao.sidebar',expanded?'full':'compact')}catch{}
+  layout();
+};
+$('hideMenu').onclick=$('shade').onclick=closeDrawer;
+$('rail').addEventListener('keydown',e=>{
+  if(e.key==='Escape'){closeDrawer();return;}
+  if(e.key!=='Tab'||!document.body.classList.contains('drawer'))return;
+  const first=$('hideMenu'),last=$('skillsView');
+  if(e.shiftKey&&e.target===first){e.preventDefault();last.focus();}
+  if(!e.shiftKey&&e.target===last){e.preventDefault();first.focus();}
+});
 function showView(id) {
+  closeDrawer();
+  $('pageTitle').textContent=$(id).title;
+  document.title=`${$(id).title} · 空佬控制台`;
+  if(view!==id) window.scrollTo(0,0);
+  if(view!==id){issueFilter='all';archiveId='';archiveNote='';$('findText').value='';$('findBar').hidden=true;$('noMatch').hidden=true;}
   view=id;
   $('library').hidden=id!=='skillsView';
   $('report').hidden=['skillsView','activityView'].includes(id);
@@ -188,7 +350,9 @@ function showView(id) {
 $('views').onclick=e=>{const b=e.target.closest('button');if(b)showView(b.id)};
 $('report').onclick=e=>{
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.task){taskChoice=`${current.id}:${b.dataset.task}`;report();return;}
+  if(b.dataset.issue){issueFilter=b.dataset.issue;report();return;}
+  if(b.dataset.archive){archiveAction(b.dataset.archive,b.dataset.key);return;}
+  if(b.dataset.task){taskChoice=`${archiveId||current.id}:${b.dataset.task}`;report();return;}
   if(b.dataset.session){$('sessions').value=b.dataset.session;$('sessions').dispatchEvent(new Event('change'));}
   else {filter='all';$('search').value='';selected=Number(b.dataset.call);}
   showView('activityView');
@@ -288,6 +452,7 @@ function render() {
   $("connection").className = online ? "online" : "error";
   $("connection").textContent = online ? "本地服务在线" : "连接中断";
   summary(rows, example, stale);
+  dashboard(rows,example,stale);
   $("pause").innerHTML =
     svg(paused ? "play" : "pause") + (paused ? "继续刷新" : "暂停刷新");
   $("pause").title = paused ? "继续刷新" : "暂停刷新";
@@ -303,7 +468,7 @@ function render() {
   }
   $("sessions").value = current.id;
   const stats = [
-    ["layers-3", "工具调用", rows.length, ""],
+    ["layers-3", "保留明细", rows.length, ""],
     [
       "activity",
       !example && (stale || !online || paused || current.closed) ? "未确认结束" : "执行中",
@@ -372,7 +537,9 @@ function render() {
   $("interval").textContent = live.length
     ? `跨度 ${duration(to - from)}`
     : rows.length ? '历史记录无计时' : '暂无活动';
-  $("axis").innerHTML = Array.from(
+  $('chart').classList.toggle('no-bars',!live.length);
+  if(!live.length)$('chart').textContent=rows.length?'历史结果缺少开始时间，无法绘制耗时。':'收到实时调用后，这里会显示执行时间线。';
+  $("axis").innerHTML = !live.length ? '' : Array.from(
     { length: 7 },
     (_, i) => `<span>${clock(from + ((to - from) * i) / 6)}</span>`,
   ).join("");
