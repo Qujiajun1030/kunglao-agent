@@ -15,17 +15,20 @@
         <button id="hideMenu" aria-label="关闭导航"><i data-i="x"></i></button>
       </div>
       <nav id="views" aria-label="控制台导航">
-        <small>运行监控</small>
-        <button id="activityView" aria-pressed="true" title="实时活动"><i data-i="activity"></i><span>实时活动</span></button>
+        <small>当前会话</small>
+        <button id="homeView" aria-pressed="true" title="会话概览"><i data-i="panels-top-left"></i><span>会话概览</span></button>
+        <button id="activityView" aria-pressed="false" title="活动明细"><i data-i="activity"></i><span>活动明细</span></button>
         <button id="alertsView" aria-pressed="false" title="异常中心"><i data-i="triangle-alert"></i><span>异常中心</span><span id="alertCount"></span></button>
         <button id="agentsView" aria-pressed="false" title="子代理"><i data-i="bot"></i><span>子代理</span></button>
         <small>统计与复盘</small>
-        <button id="tasksView" aria-pressed="false" title="任务复盘"><i data-i="panels-top-left"></i><span>任务复盘</span></button>
+        <button id="diagnosticView" aria-pressed="false" title="运行诊断"><i data-i="timer"></i><span>运行诊断</span></button>
+        <button id="tasksView" aria-pressed="false" title="任务复盘"><i data-i="file-text"></i><span>任务复盘</span></button>
         <button id="usageView" aria-pressed="false" title="模型用量"><i data-i="chart-no-axes-column"></i><span>模型用量</span></button>
         <button id="historyView" aria-pressed="false" title="会话历史"><i data-i="clock-3"></i><span>会话历史</span></button>
         <small>本地管理</small>
         <button id="archiveView" aria-pressed="false" title="本地归档"><i data-i="inbox"></i><span>本地归档</span></button>
         <button id="skillsView" aria-pressed="false" title="经验与技能"><i data-i="layers-3"></i><span>经验与技能</span></button>
+        <button id="envView" aria-pressed="false" title="环境信息"><i data-i="cpu"></i><span>环境信息</span></button>
       </nav>
       <div class="lab"><i data-i="server"></i><div>烁源安全实验室<small>本地只读监视器</small></div></div>
     </div>
@@ -33,7 +36,7 @@
     <header>
       <div class="wrap">
         <button id="menu" aria-controls="rail" aria-expanded="true" aria-label="切换导航"><i data-i="list"></i></button>
-        <span class="crumb">空佬控制台　/</span><b id="pageTitle" tabindex="-1">实时活动</b><span class="spacer"></span
+        <span class="crumb">空佬控制台　/</span><b id="pageTitle" tabindex="-1">会话概览</b><span class="spacer"></span
         ><small id="connection"></small
         ><button
           id="theme"
@@ -49,7 +52,7 @@
           ><select id="sessions" aria-label="选择会话"></select
           ><i data-i="chevron-down"></i>
         </div>
-        <span class="spacer"></span
+        <button id="sourceTag"></button><span class="spacer"></span
         ><button id="pause"></button
         ><button
           id="export"
@@ -64,11 +67,63 @@
         <small id="findCount" role="status"></small>
         <button id="resetFind">清空</button>
       </div>
+      <section id="diagnostics" hidden>
+        <div class="diag-top"><div><h1>运行诊断</h1><small>每次共享单独记录 · 每 5 秒刷新</small></div><button id="saveReport" disabled><i data-i="download"></i> 导出报告</button></div>
+        <p id="journalState" role="status"></p>
+        <div id="runPick" hidden><label>观察窗口<select id="runA"></select></label><label>对照窗口<select id="runB"></select></label></div>
+        <div id="diagNav" hidden role="group" aria-label="诊断内容">
+          <button data-page="summary" aria-pressed="true">窗口概览</button>
+          <button data-page="runtime" aria-pressed="false">Pi 进程与环境</button>
+          <button data-page="model" aria-pressed="false">模型请求</button>
+        </div>
+        <div id="runtimeBody" hidden></div>
+        <div id="runBody"></div>
+        <section class="home-panel" id="observer"></section>
+      </section>
+      <section id="environment" hidden>
+        <h2>运行环境对照</h2>
+        <p class="note">在项目根目录生成报告，再选择本地文件。仅在此页面读取，刷新后清除。</p>
+        <code>node scripts/pi-environment.mjs &gt; pi-environment.json</code>
+        <input id="envFile" aria-label="选择环境报告" type="file" accept=".json,application/json">
+        <div id="envResult" role="status">尚未选择报告。版本来自本地检查，不代表在线会话。</div>
+      </section>
       <section id="report" hidden></section>
       <section id="library" hidden></section>
       <p id="noMatch" hidden>没有匹配的记录，请更换关键词或清空搜索。</p>
-      <section id="dashboard" aria-label="会话总览"></section>
-      <section class="overview">
+      <section id="welcome" hidden>
+        <i data-i="radio"></i><h1 id="welcomeTitle">正在读取会话</h1>
+        <p id="welcomeHint"></p>
+        <button id="tryExample">浏览示例会话 <i data-i="chevron-right"></i></button>
+        <button id="openArchive">查看本地归档</button>
+      </section>
+      <section id="dashboard" aria-label="会话概览" hidden>
+        <section class="home-intro">
+          <div class="home-title">
+            <div id="signal"></div>
+            <div><h1 id="homeStatus"></h1><p id="homeSource"></p></div>
+            <button class="primary" data-view="activityView">查看活动明细 <i data-i="chevron-right"></i></button>
+            <button id="diagnose" data-view="diagnosticView">运行诊断 <i data-i="timer"></i></button>
+          </div>
+          <div id="totals"></div>
+        </section>
+        <div class="home-split">
+          <section class="home-panel distribution">
+            <div class="section-top"><h2>活动分布</h2><div id="period" role="group" aria-label="活动分布时段"><button aria-pressed="true" data-period="all">全部</button><button aria-pressed="false" data-period="hour">最近一小时</button></div></div>
+            <small id="bucketSize"></small>
+            <div id="volume"></div>
+            <div class="chart-key"><span>常规记录</span><span>异常记录</span><small id="binHint"></small></div>
+          </section>
+          <section class="home-panel warnings">
+            <div class="section-top"><h2>最近异常 <span id="recentCount"></span></h2><button data-view="alertsView">全部异常 <i data-i="chevron-right"></i></button></div>
+            <div id="recentIssues"></div>
+          </section>
+        </div>
+        <section class="home-panel recents">
+          <div class="section-top"><h2 id="recentTitle">最近任务</h2><button id="moreRecent" data-view="tasksView">任务复盘 <i data-i="chevron-right"></i></button></div>
+          <div id="recentRows"></div>
+        </section>
+      </section>
+      <section class="overview" hidden>
         <div id="summary">
           <div>
             <small id="summaryLabel"></small>
@@ -84,7 +139,7 @@
         <div id="chart"></div>
         <div id="axis"></div></div>
       </section>
-      <div class="columns">
+      <div class="columns" hidden>
         <section class="feed">
           <div class="bar">
             <h2>活动记录</h2>
@@ -97,6 +152,7 @@
                 aria-label="搜索工具、文件或调用序号"
             /></label>
           </div>
+          <div id="rangeFilter" hidden><span></span><button id="clearRange">清除时段 <i data-i="x"></i></button></div>
           <div class="filters">
             <div id="tabs"></div>
             <button id="sort" title="切换排序方式"></button>

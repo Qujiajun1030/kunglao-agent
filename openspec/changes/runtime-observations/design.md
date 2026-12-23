@@ -1,0 +1,1 @@
+Sample the current Pi process at heartbeat boundaries. Use SDK response duration and count HTTP responses independently. Never read headers, request payloads, text, or raw errors. Persist bounded aggregates and recent numeric observations in the existing optional journal. Older snapshots remain readable.

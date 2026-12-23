@@ -9,6 +9,7 @@ import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { skillSummary } from "./lib/skill-summary.ts";
+import { runtimeObservations } from './lib/runtime-observations.ts';
 import { monitorStats, applyDetails, type ActivityRow as Row } from './lib/monitor-stats.ts';
 const address = "http://127.0.0.1:42732";
 const clean = (v: unknown) =>
@@ -24,6 +25,13 @@ function target(name: string, args: unknown) {
     : "";
 }
 export default function web(pi: ExtensionAPI) {
+  let meter: ReturnType<typeof runtimeObservations> | undefined;
+  function sample(ctx:ExtensionContext){
+    if(!meter)return;
+    let context;
+    try {context=ctx.getContextUsage();} catch { /* Context estimates are optional. */ }
+    try {meter.sample(context);} catch { /* Sampling must not interrupt sharing. */ }
+  }
   let stats: ReturnType<typeof monitorStats> | undefined;
   let session:
     | {
@@ -46,7 +54,7 @@ export default function web(pi: ExtensionAPI) {
   let sending: Promise<boolean> = Promise.resolve(true);
   function send(remove = false) {
     if (!session) return Promise.resolve(false);
-    const snapshot = {...session,rows:session.rows.slice()};
+    const snapshot = {...session,rows:session.rows.slice(),runtime:meter?.data};
     let body = JSON.stringify(remove ? { id: session.id, remove } : snapshot);
     while(body.length>179000 && snapshot.rows.length){
       snapshot.rows.splice(-20);
@@ -81,6 +89,7 @@ export default function web(pi: ExtensionAPI) {
     cancel();
     if (session) session.closed = true;
     const done = send(remove);
+    meter=undefined;
     session = undefined;
     stats = undefined;
     count = 0;
@@ -105,6 +114,7 @@ export default function web(pi: ExtensionAPI) {
       }
       const rows: Row[] = [];
       if (!session) {
+        try{meter=runtimeObservations();sample(ctx);}catch{meter=undefined;}
         stats = monitorStats(rows);
         if (history) count = stats.restore(ctx.sessionManager.getBranch(), target);
       }
@@ -141,6 +151,8 @@ export default function web(pi: ExtensionAPI) {
       }
       clearInterval(heartbeat);
       heartbeat = setInterval(async () => {
+        if(session!==sharing)return;
+        sample(ctx);
         await refreshSkills();
         if (session === sharing) void send();
       }, 5000);
@@ -148,7 +160,8 @@ export default function web(pi: ExtensionAPI) {
       notice(ctx, `活动监视器 ${address}`);
     },
   });
-  pi.on("session_shutdown", async () => {
+  pi.on("session_shutdown", async (_,ctx) => {
+    sample(ctx);
     if (session) await close(false);
   });
   pi.on("agent_start", () => {
@@ -157,7 +170,17 @@ export default function web(pi: ExtensionAPI) {
       void send();
     }
   });
-  pi.on('message_end', e => { stats?.message(e.message); });
+  pi.on('before_provider_request',()=>{meter?.request();});
+  pi.on('after_provider_response',e=>{meter?.response(e.status);});
+  pi.on('session_compact',()=>{if(meter)meter.data.compactions++;});
+  pi.on('session_compact_failed',()=>{if(meter)meter.data.compactErrors++;});
+  pi.on('message_update',e=>{
+    if(meter&&e.message.role==='assistant'&&e.assistantMessageEvent.type==='text_delta')meter.firstText(e.message.timestamp);
+  });
+  pi.on('message_end', e => {
+    if(e.message.role==='assistant')meter?.finish(e.message);
+    stats?.message(e.message);
+  });
   pi.on('tool_execution_update', e => {
     const row = active.get(e.toolCallId);
     if (row?.tool === 'Agent') applyDetails(row, e.partialResult?.details);

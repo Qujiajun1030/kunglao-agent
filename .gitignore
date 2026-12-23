@@ -7,6 +7,14 @@ __pycache__/
 # Virtualenv (created by the documented install command: uv sync --locked)
 .venv/
 
+# Local Pi state and generated environment reports
+.pi/settings.json
+.pi/npm/
+.pi/mcp.json
+.pi/auth.json
+.pi/sessions/
+pi-environment.json
+
 # Local editable-install build artifacts (#416 made the project buildable)
 *.egg-info/
 build/

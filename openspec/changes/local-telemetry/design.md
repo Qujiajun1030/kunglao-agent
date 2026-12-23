@@ -1,0 +1,1 @@
+One sharing interval defines an observation window. A call has one local sequence number and may transition from open to final. A heartbeat updates reception time, never activity time. Histories lack start times. Bound storage by run count and calls per run. Keep live views independent of the database.

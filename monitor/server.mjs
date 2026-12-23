@@ -1,8 +1,39 @@
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
+import { isAbsolute } from 'node:path';
+import { performance } from 'node:perf_hooks';
 
 const host = "127.0.0.1";
-const port = 42732;
+const preview=process.argv.includes('--preview');
+const port = preview?42733:42732;
+const file=preview?undefined:process.env.KUNGLAO_MONITOR_DB;
+let journal,storage='memory',faults=0,lastWrite=null;
+try{
+  const {Journal}=await import('./journal.mjs');
+  try{
+    if(file&&!isAbsolute(file))throw Error();
+    journal=new Journal(file||':memory:');
+    if(file)storage='disk';
+  }catch{faults++;journal=new Journal();}
+}catch{storage='unavailable';faults++;}
+function observe(s){
+  if(!journal)return;
+  try{
+    if(s.remove)journal.remove(s.id);
+    else journal.record(s);
+    lastWrite=Date.now();
+  }catch{faults++;}
+}
+let cpu=process.cpuUsage(),tick=performance.now();
+const resources=[];
+setInterval(()=>{
+  const next=process.cpuUsage(), stamp=performance.now();
+  const pct=(next.user+next.system-cpu.user-cpu.system)/((stamp-tick)*10);
+  const {rss,heapUsed}=process.memoryUsage();
+  resources.push({at:Date.now(),rss,heapUsed,cpu:Math.round(pct*10)/10,lag:Math.max(0,Math.round(stamp-tick-5000))});
+  cpu=next;tick=stamp;
+  if(resources.length>360)resources.shift();
+},5000).unref();
 const sessions = new Map();
 const assets = new Map(
   ["index.html", "style.css", "app.js", "icons.js"].map((file) => [
@@ -37,6 +68,22 @@ const server = createServer(async (req, res) => {
   if (req.method === "GET") {
     const asset = assets.get(req.url);
     if (asset) return end(200, ...asset);
+    if(req.url==='/diagnostics'){
+      let runs=[];
+      try{runs=journal?.reports()??[];}catch{faults++;}
+      return end(200,JSON.stringify({version:1,storage,preview,faults,lastWrite,resources,runs,
+        runtime:{node:process.version,platform:process.platform,arch:process.arch}}),'application/json');
+    }
+    if(preview&&req.url==='/sessions'){
+      try{
+        const res=await fetch('http://127.0.0.1:42732/sessions',{redirect:'error',signal:AbortSignal.timeout(1800)});
+        if(!res.ok)throw Error();
+        const data=await res.json();
+        for(const s of data)if(sessions.get(s.id)!==s.seen){observe(s);sessions.set(s.id,s.seen);}
+        for(const id of sessions.keys())if(!data.some(s=>s.id===id)){observe({id,remove:true});sessions.delete(id);}
+        return end(200,JSON.stringify(data),'application/json');
+      }catch{return end(503);}
+    }
     if (req.url === "/sessions")
       return end(
         200,
@@ -46,7 +93,7 @@ const server = createServer(async (req, res) => {
     return end(404);
   }
   if (
-    req.method !== "POST" ||
+    preview || req.method !== "POST" ||
     req.url !== "/snapshot" ||
     req.headers["x-kunglao"] !== "pi" ||
     req.headers.origin
@@ -64,6 +111,7 @@ const server = createServer(async (req, res) => {
       return end(400);
     if (s.remove) {
       sessions.delete(s.id);
+      observe(s);
       return end(204);
     }
     if (
@@ -86,6 +134,7 @@ const server = createServer(async (req, res) => {
         return end(400);
     }
     sessions.set(s.id, { ...s, seen: Date.now() });
+    observe(sessions.get(s.id));
     if (sessions.size > 12) {
       const oldest = [...sessions.values()].sort((a, b) => a.seen - b.seen)[0];
       sessions.delete(oldest.id);

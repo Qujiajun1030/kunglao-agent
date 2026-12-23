@@ -1,0 +1,2 @@
+- [x] Verify restart, privacy and overlap accounting.
+- [x] Provide local diagnostics and comparison with offline export.

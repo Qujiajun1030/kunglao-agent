@@ -1,0 +1,3 @@
+- [x] Check event contracts and process scope.
+- [x] Collect and validate bounded observations.
+- [x] Exercise comparison, privacy, missing data, and navigation.
